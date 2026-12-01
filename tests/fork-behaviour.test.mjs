@@ -1,0 +1,432 @@
+/**
+ * Behavioural & lifecycle tests for pi-cc-todo:
+ *  - multi-turn unfinished batches keep full `Todos (done/total)` progress
+ *  - completed batches retire into tombstones on the next run (sparing `keepCompleted`)
+ *  - `clearCompletedOnNewBatch: false` preserves completed rows until delete/clear
+ *  - compaction, `/tree` branch switches, and `/reload` / resume keep state & retirement consistent
+ *  - config caching, warning deduplication, float flooring, and keybinding grammar validation
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test, { beforeEach } from "node:test";
+import { createExtensionHarness, loadModule } from "./helpers.mjs";
+
+const reducer = await loadModule("state/state-reducer.ts");
+const selectors = await loadModule("state/selectors.ts");
+const store = await loadModule("state/store.ts");
+const replay = await loadModule("state/replay.ts");
+const config = await loadModule("config.ts");
+const normalize = await loadModule("tool/normalize-params.ts");
+const overlayMod = await loadModule("todo-overlay.ts");
+const extMod = await loadModule("index.ts");
+const initExtension = extMod.default;
+
+beforeEach(() => {
+	store.__resetState();
+	config.invalidateConfigCache();
+});
+
+/** Temp XDG config fixture; returns a cleanup callback. */
+function withConfig(overrides = {}) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-cc-todo-cfg-"));
+	const file = path.join(dir, "pi-cc-todo", "config.json");
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	fs.writeFileSync(file, JSON.stringify(overrides));
+	const prev = process.env.XDG_CONFIG_HOME;
+	process.env.XDG_CONFIG_HOME = dir;
+	config.invalidateConfigCache();
+	return {
+		file,
+		restore() {
+			if (prev === undefined) delete process.env.XDG_CONFIG_HOME;
+			else process.env.XDG_CONFIG_HOME = prev;
+			config.invalidateConfigCache();
+			fs.rmSync(dir, { recursive: true, force: true });
+		},
+	};
+}
+
+const stateWith = (tasks) => ({
+	tasks: tasks.map((t, i) => ({ id: i + 1, subject: `task ${i + 1}`, status: "pending", ...t })),
+	nextId: tasks.length + 1,
+});
+
+// ---------------------------------------------------------------------------
+// Config, caching & key validation
+// ---------------------------------------------------------------------------
+
+test("config path is namespaced to pi-cc-todo", () => {
+	assert.match(config.configFilePath(), /pi-cc-todo[/\\]config\.json$/);
+});
+
+test("clearCompletedOnNewBatch defaults on, keepCompleted defaults 0", () => {
+	const { restore } = withConfig({});
+	try {
+		assert.equal(config.getClearCompletedOnNewBatch(), true);
+		assert.equal(config.getKeepCompleted(), 0);
+	} finally {
+		restore();
+	}
+});
+
+test("clearCompletedOnNewBatch can be disabled and keepCompleted floors junk", () => {
+	const { file, restore } = withConfig({ clearCompletedOnNewBatch: false, keepCompleted: -3 });
+	try {
+		assert.equal(config.getClearCompletedOnNewBatch(), false);
+		assert.equal(config.getKeepCompleted(), 0);
+
+		fs.writeFileSync(file, JSON.stringify({ keepCompleted: 2.9 }));
+		config.invalidateConfigCache();
+		assert.equal(config.getKeepCompleted(), 2);
+	} finally {
+		restore();
+	}
+});
+
+test("getMaxWidgetLines floors floats and rejects non-finite or <3 values", () => {
+	const { file, restore } = withConfig({ maxWidgetLines: 4.7 });
+	try {
+		assert.equal(config.getMaxWidgetLines(), 4);
+
+		// Ensure float config never leaks fractional counts into selectOverlayLayout.
+		const layout = selectors.selectOverlayLayout(
+			stateWith([{}, {}, {}, {}, {}]),
+			config.getMaxWidgetLines() - 1,
+		);
+		assert.equal(Number.isInteger(layout.truncatedTail), true);
+		assert.equal(layout.truncatedTail, 3);
+
+		fs.writeFileSync(file, JSON.stringify({ maxWidgetLines: 0 }));
+		config.invalidateConfigCache();
+		assert.equal(config.getMaxWidgetLines(), 0);
+
+		fs.writeFileSync(file, JSON.stringify({ maxWidgetLines: 2 }));
+		config.invalidateConfigCache();
+		assert.equal(config.getMaxWidgetLines(), config.DEFAULT_MAX_WIDGET_LINES);
+	} finally {
+		restore();
+	}
+});
+
+test("loadConfig caches within TTL and deduplicates invalid-JSON warnings", () => {
+	const { file, restore } = withConfig({ maxWidgetLines: 6 });
+	const warnings = [];
+	const origWarn = console.warn;
+	console.warn = (msg) => warnings.push(String(msg));
+	try {
+		const first = config.loadConfig();
+		const second = config.loadConfig();
+		assert.equal(first, second, "same cached object within TTL");
+
+		fs.writeFileSync(file, "{bad json");
+		config.invalidateConfigCache();
+		config.loadConfig();
+		config.invalidateConfigCache();
+		config.loadConfig();
+		assert.equal(warnings.length, 1, "identical invalid JSON warns only once");
+
+		fs.writeFileSync(file, "{other bad json");
+		config.invalidateConfigCache();
+		config.loadConfig();
+		assert.equal(warnings.length, 2, "distinct invalid JSON warns again");
+	} finally {
+		console.warn = origWarn;
+		restore();
+	}
+});
+
+test("isValidCollapseKeySpec and resolveCollapseKey enforce pi-tui KeyId grammar", () => {
+	assert.equal(config.isValidCollapseKeySpec("ctrl+shift+t"), true);
+	assert.equal(config.isValidCollapseKeySpec("alt+f12"), true);
+	assert.equal(config.isValidCollapseKeySpec("ctrl+]"), true);
+	assert.equal(config.isValidCollapseKeySpec("ctr+]"), false);
+	assert.equal(config.isValidCollapseKeySpec("ctrl+ctrl+t"), false);
+	assert.equal(config.isValidCollapseKeySpec("ctrl++t"), false);
+	assert.equal(config.isValidCollapseKeySpec(""), false);
+
+	const { file, restore } = withConfig({ collapseKey: " OFF " });
+	try {
+		assert.equal(config.resolveCollapseKey(), "off");
+		fs.writeFileSync(file, JSON.stringify({ collapseKey: "ctr+]" }));
+		config.invalidateConfigCache();
+		assert.equal(config.resolveCollapseKey(), config.DEFAULT_COLLAPSE_KEY);
+	} finally {
+		restore();
+	}
+});
+
+test("guidance is all-or-nothing per field", () => {
+	assert.deepEqual(config.validateGuidanceFields(undefined), {});
+	assert.deepEqual(config.validateGuidanceFields({ promptSnippet: "  " }), {});
+	assert.deepEqual(config.validateGuidanceFields({ promptGuidelines: [] }), {});
+	assert.deepEqual(config.validateGuidanceFields({ promptGuidelines: ["a", ""] }), {});
+	assert.deepEqual(config.validateGuidanceFields({ promptGuidelines: ["a", "b"] }), {
+		promptGuidelines: ["a", "b"],
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Pure reducer, selectors & double-encoded params
+// ---------------------------------------------------------------------------
+
+test("selectIsBatchCompleted requires >=1 completed and zero active tasks", () => {
+	assert.equal(selectors.selectIsBatchCompleted(stateWith([])), false);
+	assert.equal(selectors.selectIsBatchCompleted(stateWith([{ status: "deleted" }])), false);
+	assert.equal(
+		selectors.selectIsBatchCompleted(stateWith([{ status: "completed" }, { status: "pending" }])),
+		false,
+	);
+	assert.equal(
+		selectors.selectIsBatchCompleted(stateWith([{ status: "completed" }, { status: "in_progress" }])),
+		false,
+	);
+	assert.equal(
+		selectors.selectIsBatchCompleted(stateWith([{ status: "deleted" }, { status: "completed" }])),
+		true,
+	);
+});
+
+test("retireCompletedTasks tombstones finished work while sparing keepCompleted", () => {
+	const state = stateWith([
+		{ status: "completed", subject: "one" },
+		{ status: "completed", subject: "two" },
+		{ status: "completed", subject: "three" },
+	]);
+	const keptTwo = reducer.retireCompletedTasks(state, 2);
+	assert.deepEqual(
+		keptTwo.tasks.map((t) => t.status),
+		["deleted", "completed", "completed"],
+	);
+	assert.equal(reducer.retireCompletedTasks(keptTwo, 2), keptTwo, "no-op returns same reference");
+
+	const sweptAll = reducer.retireCompletedTasks(state, 0);
+	assert.deepEqual(
+		sweptAll.tasks.map((t) => t.status),
+		["deleted", "deleted", "deleted"],
+	);
+});
+
+test("reducer enforces state transitions and prepareTodoArguments decodes stringified tasks[]", () => {
+	const state = stateWith([{ status: "completed" }]);
+	const rejected = reducer.applyTaskMutation(state, "update", { id: 1, status: "in_progress" });
+	assert.equal(rejected.op.kind, "error");
+	assert.match(rejected.op.message, /illegal transition completed/);
+
+	const decoded = normalize.prepareTodoArguments({
+		action: "create",
+		tasks: JSON.stringify([JSON.stringify({ subject: "from string" })]),
+	});
+	assert.deepEqual(decoded.tasks, [{ subject: "from string" }]);
+});
+
+test("replayFromBranch prefers pi-cc-todo-state custom entries over stale toolResult messages", () => {
+	const oldSnapshot = {
+		action: "create",
+		params: {},
+		tasks: [{ id: 1, subject: "old", status: "pending" }],
+		nextId: 2,
+	};
+	const authoritative = {
+		action: "update",
+		params: {},
+		tasks: [{ id: 1, subject: "old", status: "completed" }],
+		nextId: 2,
+	};
+	// Parallel tool batches can append a read-only toolResult message_end AFTER
+	// a codemode custom entry; custom entries must still win.
+	const replayed = replay.replayFromBranch({
+		sessionManager: {
+			getBranch: () => [
+				{ type: "custom", customType: "pi-cc-todo-state", data: authoritative },
+				{ type: "message", message: { role: "toolResult", toolName: "todo", details: oldSnapshot } },
+			],
+		},
+	});
+	assert.equal(replayed.tasks[0].status, "completed");
+});
+
+// ---------------------------------------------------------------------------
+// End-to-end lifecycle tests (`index.ts` + `TodoOverlay`)
+// ---------------------------------------------------------------------------
+
+async function setupExtension() {
+	const h = createExtensionHarness();
+	initExtension(h.pi, async () => overlayMod);
+	await h.emit("session_start", { reason: "startup" });
+	return h;
+}
+
+test("unfinished multi-turn batch keeps full Todos (2/4) progress across runs", async () => {
+	const { restore } = withConfig({ clearCompletedOnNewBatch: true, keepCompleted: 0 });
+	try {
+		const h = await setupExtension();
+		await h.emit("agent_start");
+		await h.callTodo({
+			action: "create",
+			tasks: [{ subject: "step 1" }, { subject: "step 2" }, { subject: "step 3" }, { subject: "step 4" }],
+		});
+		await h.callTodo({ action: "update", id: 1, status: "completed" });
+		await h.callTodo({ action: "update", id: 2, status: "completed" });
+		await h.callTodo({ action: "update", id: 3, status: "in_progress", activeForm: "coding step 3" });
+		await h.emit("agent_settled", { aborted: false });
+
+		// Run 2 begins while steps 3 & 4 are still unfinished: 2/4 MUST stay intact.
+		await h.emit("agent_start");
+		const lines = h.renderOverlay();
+		assert.ok(lines[0].includes("Todos (2/4)"), `expected Todos (2/4), got: ${lines[0]}`);
+
+		// #2 is still completed (not deleted), so linking #4 blockedBy #2 succeeds.
+		const link = await h.callTodo({ action: "update", id: 4, addBlockedBy: [2] });
+		assert.equal(link.details.error, undefined);
+
+		// Finishing #3 and #4 completes the batch (4/4 stays on screen once settled).
+		await h.callTodo({ action: "update", id: 3, status: "completed" });
+		await h.callTodo({ action: "update", id: 4, status: "completed" });
+		await h.emit("agent_settled", { aborted: false });
+		assert.ok(h.renderOverlay()[0].includes("Todos (4/4)"));
+
+		// Run 3 begins: NOW the finished batch retires into tombstones and hides the widget.
+		await h.emit("agent_start");
+		assert.equal(h.renderOverlay(), undefined);
+		assert.deepEqual(
+			store.getState("fg-session").tasks.map((t) => t.status),
+			["deleted", "deleted", "deleted", "deleted"],
+		);
+	} finally {
+		restore();
+	}
+});
+
+test("keepCompleted: 2 keeps the last two finished tasks visible on the overlay", async () => {
+	const { restore } = withConfig({ clearCompletedOnNewBatch: true, keepCompleted: 2 });
+	try {
+		const h = await setupExtension();
+		await h.emit("agent_start");
+		await h.callTodo({
+			action: "create",
+			tasks: [{ subject: "first" }, { subject: "second" }, { subject: "third" }],
+		});
+		await h.callTodo({ action: "update", id: 1, status: "completed" });
+		await h.callTodo({ action: "update", id: 2, status: "completed" });
+		await h.callTodo({ action: "update", id: 3, status: "completed" });
+		await h.emit("agent_settled", { aborted: false });
+
+		await h.emit("agent_start");
+		const lines = h.renderOverlay();
+		assert.ok(lines, "overlay stays registered for the 2-task trail");
+		assert.ok(lines[0].includes("Todos (2/2)"), `expected Todos (2/2), got: ${lines[0]}`);
+		assert.equal(lines.some((l) => l.includes("first")), false);
+		assert.equal(lines.some((l) => l.includes("second")), true);
+		assert.equal(lines.some((l) => l.includes("third")), true);
+	} finally {
+		restore();
+	}
+});
+
+test("clearCompletedOnNewBatch: false keeps completed tasks on the overlay across runs", async () => {
+	const { restore } = withConfig({ clearCompletedOnNewBatch: false });
+	try {
+		const h = await setupExtension();
+		await h.emit("agent_start");
+		await h.callTodo({ action: "create", subject: "keep me" });
+		await h.callTodo({ action: "update", id: 1, status: "completed" });
+		await h.emit("agent_settled", { aborted: false });
+
+		await h.emit("agent_start");
+		const lines = h.renderOverlay();
+		assert.ok(lines?.[0].includes("Todos (1/1)"));
+	} finally {
+		restore();
+	}
+});
+
+test("session_compact never resurrects retired tasks and preserves in-progress batches", async () => {
+	const { restore } = withConfig({ clearCompletedOnNewBatch: true, keepCompleted: 0 });
+	try {
+		const h = await setupExtension();
+		await h.emit("agent_start");
+		await h.callTodo({ action: "create", subject: "batch 1" });
+		await h.callTodo({ action: "update", id: 1, status: "completed" });
+		await h.emit("agent_settled", { aborted: false });
+
+		// Next run retires batch 1 and starts batch 2 (1/2 completed).
+		await h.emit("agent_start");
+		await h.callTodo({ action: "create", tasks: [{ subject: "b2-1" }, { subject: "b2-2" }] });
+		await h.callTodo({ action: "update", id: 2, status: "completed" });
+		await h.emit("session_compact");
+
+		const lines = h.renderOverlay();
+		assert.ok(lines[0].includes("Todos (1/2)"));
+		assert.equal(lines.some((l) => l.includes("batch 1")), false);
+	} finally {
+		restore();
+	}
+});
+
+test("session_tree and idle reload resync retirementPending to the active branch", async () => {
+	const { restore } = withConfig({ clearCompletedOnNewBatch: true, keepCompleted: 0 });
+	try {
+		const h = await setupExtension();
+		// Branch A finishes a batch -> retirementPending is armed.
+		await h.emit("agent_start");
+		await h.callTodo({ action: "create", subject: "branch A done" });
+		await h.callTodo({ action: "update", id: 1, status: "completed" });
+		await h.emit("agent_settled", { aborted: false });
+
+		// Switch via /tree to Branch B where #1 is completed and #2 is still pending (1/2).
+		h.branch.length = 0;
+		h.branch.push({
+			type: "custom",
+			customType: "pi-cc-todo-state",
+			data: {
+				action: "update",
+				params: {},
+				tasks: [
+					{ id: 1, subject: "branch B done", status: "completed" },
+					{ id: 2, subject: "branch B todo", status: "pending" },
+				],
+				nextId: 3,
+			},
+		});
+		await h.emit("session_tree");
+		assert.ok(h.renderOverlay()[0].includes("Todos (1/2)"));
+		assert.equal(h.renderOverlay().some((l) => l.includes("branch B done")), true);
+
+		// Starting a run on Branch B must NOT sweep #1 (retirementPending was cleared on /tree).
+		await h.emit("agent_start");
+		assert.ok(h.renderOverlay()[0].includes("Todos (1/2)"));
+
+		// A background child session does not hijack the foreground overlay.
+		await h.emit("session_start", { reason: "startup" }, { sid: "child-session" });
+		assert.equal(store.getActiveRenderSession(), "fg-session");
+
+		// Shutting down the foreground releases ownership so `/reload` or `pi -c`
+		// resume onto an already-finished branch claims the overlay and arms
+		// retirement at idle for the next `agent_start`.
+		await h.emit("session_shutdown");
+		assert.equal(store.getActiveRenderSession(), "");
+
+		const resumed = createExtensionHarness({ sessionId: "resumed-session", idle: true });
+		resumed.branch.push({
+			type: "custom",
+			customType: "pi-cc-todo-state",
+			data: {
+				action: "update",
+				params: {},
+				tasks: [{ id: 1, subject: "finished yesterday", status: "completed" }],
+				nextId: 2,
+			},
+		});
+		initExtension(resumed.pi, async () => overlayMod);
+		await resumed.emit("session_start", { reason: "resume" });
+		assert.ok(resumed.renderOverlay()[0].includes("Todos (1/1)"));
+
+		await resumed.emit("agent_start");
+		assert.equal(resumed.renderOverlay(), undefined);
+		assert.equal(store.getState("resumed-session").tasks[0].status, "deleted");
+	} finally {
+		restore();
+	}
+});

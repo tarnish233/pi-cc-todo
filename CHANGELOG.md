@@ -1,0 +1,30 @@
+# Changelog
+
+## 0.1.0
+
+Fork of `@juicesharp/rpiv-todo` 2.16.0 (MIT).
+
+### Changed
+
+- **Completed batches are retired in state on the next run.** Multi-turn batches
+  keep full `Todos (done/total)` progress while `pending` or `in_progress` tasks
+  remain; once every task in the batch is `completed` and the run settles, the
+  next run turns them into tombstones. Configurable via
+  `clearCompletedOnNewBatch` and `keepCompleted`.
+- **Stateless overlay projection.** Removed upstream's render-layer
+  completed-ID mask so `keepCompleted`, `clearCompletedOnNewBatch: false`,
+  compaction, `/tree` branch switches, and `/reload` / resume stay consistent.
+- **Two-sided prompt guidance.** Replaced the unconditional up-front trigger
+  with explicit creation for three or more non-trivial steps and skipping for
+  quick requests. The guidelines also align cleanup with automatic retirement.
+- **No optional SDK dependencies.** `@juicesharp/rpiv-config` and
+  `@juicesharp/rpiv-i18n` removed; the config loader (with sub-second TTL cache
+  and warning deduplication) and guidance validator are inlined, and the i18n
+  bridge is now `state/labels.ts` (English only).
+- **Namespaced config and state entries.** Config directory, widget key, and
+  session-entry type are `pi-cc-todo*`, preventing file and session-entry
+  cross-contamination with upstream installs.
+
+### Removed
+
+- `locales/` (9 languages, 36K) and `state/i18n-bridge.ts`.

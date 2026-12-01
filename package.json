@@ -1,0 +1,51 @@
+{
+  "name": "pi-cc-todo",
+  "version": "0.1.0",
+  "description": "Persistent todo overlay for Pi with strict task validation, batched creation, dependency checking, and automatic retirement of finished work.",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "todo",
+    "tasks"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarnish233/pi-cc-todo.git"
+  },
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "node scripts/typecheck.mjs"
+  },
+  "files": [
+    "config.ts",
+    "index.ts",
+    "todo.ts",
+    "todo-overlay.ts",
+    "LICENSE",
+    "state/labels.ts",
+    "state/invariants.ts",
+    "state/replay.ts",
+    "state/selectors.ts",
+    "state/state-reducer.ts",
+    "state/state.ts",
+    "state/store.ts",
+    "state/task-graph.ts",
+    "tool/normalize-params.ts",
+    "tool/response-envelope.ts",
+    "tool/sanitize.ts",
+    "tool/types.ts",
+    "view/format.ts"
+  ]
+}
