@@ -1,6 +1,6 @@
 {
   "name": "pi-cc-todo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Persistent todo overlay for Pi with strict task validation, batched creation, dependency checking, and automatic retirement of finished work.",
   "keywords": [
     "pi-package",

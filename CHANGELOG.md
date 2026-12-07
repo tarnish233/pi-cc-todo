@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 - 2026-12-02
+
+- Include a versioned `details.piCcTodoTransition` on tool results when an update actually changes a task's status. The payload records the task id, before/after statuses and whether the batch just finished. Snapshot persistence and model-visible output are unchanged.
+
 ## 0.1.0
 
 Fork of `@juicesharp/rpiv-todo` 2.16.0 (MIT).

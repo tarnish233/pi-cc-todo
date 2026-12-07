@@ -9,7 +9,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { loadConfig, validateGuidanceFields } from "./config.ts";
 import { formatStatusLabel, t } from "./state/labels.ts";
-import { selectTasksByStatus, selectTodoCounts, selectVisibleTasks } from "./state/selectors.ts";
+import { selectIsBatchCompleted, selectTasksByStatus, selectTodoCounts, selectVisibleTasks } from "./state/selectors.ts";
 import { STATE_ENTRY_TYPE, TOOL_NAME } from "./state/state.ts";
 import { applyTaskMutation, changesState } from "./state/state-reducer.ts";
 import { commitState, getRenderState, getState, sid } from "./state/store.ts";
@@ -73,15 +73,27 @@ export function registerTodoTool(pi: ExtensionAPI): void {
 		prepareArguments: prepareTodoArguments,
 
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			const result = applyTaskMutation(getState(sid(ctx)), params.action, params as TaskMutationParams);
-			commitState(sid(ctx), result.state);
-			const toolResult = buildToolResult(params.action, params as TaskMutationParams, result.state, result.op);
-			// Persist the snapshot as a custom entry on the calling session's branch, however the
-			// tool was reached: a call made through another tool (`ctx.executeTool`, e.g. codemode)
-			// never lands as a standalone `toolResult`, so its `details` alone would not survive
-			// replay. Pi's own codemode persists its `store()` the same way.
-			if (changesState(result.op)) pi.appendEntry(STATE_ENTRY_TYPE, toolResult.details);
-			return toolResult;
+			const key = sid(ctx);
+			const { state, op } = applyTaskMutation(getState(key), params.action, params as TaskMutationParams);
+			commitState(key, state);
+			const toolResult = buildToolResult(params.action, params as TaskMutationParams, state, op);
+			// Persist on the calling session even for nested tools (which have no standalone
+			// toolResult entry). Keep this snapshot independent of transient event metadata.
+			if (changesState(op)) pi.appendEntry(STATE_ENTRY_TYPE, toolResult.details);
+			if (op.kind !== "update" || !op.changed || op.fromStatus === op.toStatus) return toolResult;
+			return {
+				...toolResult,
+				details: {
+					...toolResult.details,
+					piCcTodoTransition: {
+						version: 1,
+						id: op.id,
+						fromStatus: op.fromStatus,
+						toStatus: op.toStatus,
+						batchCompleted: op.toStatus === "completed" && selectIsBatchCompleted(state),
+					},
+				},
+			};
 		},
 
 		// renderCall reflects the FOREGROUND slot, not the calling session's. Pi's

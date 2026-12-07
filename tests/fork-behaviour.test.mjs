@@ -258,6 +258,26 @@ async function setupExtension() {
 	return h;
 }
 
+test("only the call that commits a status change returns a transient integration receipt", async () => {
+	const h = await setupExtension();
+	const cue = result => result.details.piCcTodoTransition;
+	await h.callTodo({ action: "create", tasks: [{ subject: "one" }, { subject: "two" }] });
+	const started = await h.callTodo({ action: "update", id: 1, status: "in_progress" });
+	assert.deepEqual(cue(started), { version: 1, id: 1, fromStatus: "pending", toStatus: "in_progress", batchCompleted: false });
+	assert.equal(cue(await h.callTodo({ action: "update", id: 1, status: "in_progress" })), undefined);
+	assert.equal(cue(await h.callTodo({ action: "update", id: 1, subject: "new name" })), undefined);
+	assert.equal(cue(await h.callTodo({ action: "list" })), undefined);
+	const first = await h.callTodo({ action: "update", id: 1, status: "completed" });
+	assert.deepEqual(cue(first), { version: 1, id: 1, fromStatus: "in_progress", toStatus: "completed", batchCompleted: false });
+	const finished = await h.callTodo({ action: "update", id: 2, status: "completed" });
+	assert.deepEqual(cue(finished), { version: 1, id: 2, fromStatus: "pending", toStatus: "completed", batchCompleted: true });
+	assert.equal(cue(await h.callTodo({ action: "update", id: 2, status: "completed" })), undefined);
+	assert.equal(cue(await h.callTodo({ action: "update", id: 2, status: "in_progress" })), undefined);
+	const snapshots = h.branch.filter(entry => entry.type === "custom" && entry.customType === "pi-cc-todo-state");
+	assert(snapshots.length > 0 && snapshots.every(entry => entry.data.piCcTodoTransition === undefined));
+	assert.deepEqual(snapshots.at(-1).data.tasks.map(task => task.status), ["completed", "completed"]);
+});
+
 test("unfinished multi-turn batch keeps full Todos (2/4) progress across runs", async () => {
 	const { restore } = withConfig({ clearCompletedOnNewBatch: true, keepCompleted: 0 });
 	try {
