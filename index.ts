@@ -29,6 +29,7 @@
 
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
+import { registerAskUserQuestionTimeoutConfig } from "./ask-user-question-timeout.ts";
 import { COLLAPSE_KEY_OFF, getClearCompletedOnNewBatch, getKeepCompleted, resolveCollapseKey } from "./config.ts";
 import { replayFromBranch } from "./state/replay.ts";
 import { selectIsBatchCompleted, selectVisibleTasks } from "./state/selectors.ts";
@@ -190,6 +191,7 @@ export default function (pi: ExtensionAPI, importOverlay: TodoOverlayImporter = 
 
 	registerTodoTool(pi);
 	registerTodosCommand(pi);
+	registerAskUserQuestionTimeoutConfig(pi);
 
 	// Collapse/expand hotkey for the todo overlay. The key is resolved once at
 	// factory scope from config (register-once contract: a config change needs

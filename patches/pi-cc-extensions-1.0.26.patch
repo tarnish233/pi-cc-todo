@@ -1,0 +1,30 @@
+diff --git a/extensions/renderer/tool/ask-user-question.ts b/extensions/renderer/tool/ask-user-question.ts
+index 6cf0ed8..0ac3814 100644
+--- a/extensions/renderer/tool/ask-user-question.ts
++++ b/extensions/renderer/tool/ask-user-question.ts
+@@ -22,6 +22,7 @@ export const ASK_USER_QUESTION_TOOL_NAME = "ask_user_question";
+ const INDENT = " ";
+ /** 没选、取消、或答案为空时的占位。 */
+ const NO_ANSWER = "(no answer)";
++const TIMED_OUT = "Timed out — no answer";
+ 
+ export type AskUserAnswer = {
+ 	questionIndex?: unknown;
+@@ -103,6 +104,9 @@ export function askUserCollapsedLines(options: {
+ 	const { result, theme, isError } = options;
+ 	const fg = theme.fg.bind(theme);
+ 	const rowWidth = toolViewportWidth(options.width);
++	if (result?.details?.timedOut === true) {
++		return [truncateToWidth(`${INDENT}${fg("muted", TIMED_OUT)}`, rowWidth, "")];
++	}
+ 	const rows = answerRows(result);
+ 	if (rows.length === 0) {
+ 		const label = result?.details?.cancelled === true ? "Declined" : "Done";
+@@ -132,6 +136,7 @@ export function askUserCollapsedLines(options: {
+ 
+ /** 展开态正文：每个问题一段，所选在下一行，备注和总备注附在后面。 */
+ export function askUserExpandedBody(result: any): string {
++	if (result?.details?.timedOut === true) return TIMED_OUT;
+ 	const parts = orderedAnswers(result).map((answer) => {
+ 		const lines = [text(answer?.question) || "Question", `  ${askUserAnswerText(answer)}`];
+ 		const notes = text(answer?.notes);

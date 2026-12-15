@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 - 2026-12-15
+
+- Add `askUserQuestionTimeout` (`"never"`, `"60s"`, `"5m"`, `"10m"`; default `"5m"`) for untouched terminal questionnaires. Timers are independent and never select an answer on the user's behalf.
+- Add `askUserQuestionCountdownSeconds` to control the final countdown window (default `30`; `0` hides it without disabling the timeout).
+- Bundle version-checked patches for `@juicesharp/rpiv-ask-user-question@2.16.0` and optional `pi-cc-extensions@1.0.26`, including a distinct **Timed out — no answer** receipt.
+
 ## 0.2.0 - 2026-12-02
 
 - Include a versioned `details.piCcTodoTransition` on tool results when an update actually changes a task's status. The payload records the task id, before/after statuses and whether the batch just finished. Snapshot persistence and model-visible output are unchanged.
