@@ -48,7 +48,7 @@ and row budget — is upstream's design, kept intact.
 Install the tagged release from GitHub:
 
 ```sh
-pi install git:github.com/tarnish233/pi-cc-todo@v0.3.0
+pi install git:github.com/tarnish233/pi-cc-todo@v0.3.1
 ```
 
 For a local checkout, use `pi install ./pi-cc-todo` from its parent directory,

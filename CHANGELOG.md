@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-21
+
+- Slim `todo` tool description, parameter schema descriptions, and default `promptGuidelines` (8 guidelines consolidated to 3) with automated budget guardrails, reducing permanent prompt footprint by ~49% while preserving proactive multi-step tracking and status invariants.
+
 ## 0.3.0 - 2026-12-15
 
 - Add `askUserQuestionTimeout` (`"never"`, `"60s"`, `"5m"`, `"10m"`; default `"5m"`) for untouched terminal questionnaires. Timers are independent and never select an answer on the user's behalf.
