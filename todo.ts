@@ -47,16 +47,11 @@ export { deriveBlocks, detectCycle } from "./state/task-graph.ts";
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_PROMPT_SNIPPET =
-	"Proactively plan and track multi-step work (3+ phases/steps) in a live task list; skip for quick 1-2 step requests";
+	"Plan and track multi-step work (3+ phases/steps) in a live task list; skip 1-2 step requests";
 export const DEFAULT_PROMPT_GUIDELINES: string[] = [
-	"WHEN TO CREATE A LIST: Proactively create a todo list BEFORE starting work whenever the task spans 3+ distinct non-trivial steps or phases (e.g., multi-file changes, investigate → implement → verify, auditing multiple modules and running tests, or several independent requests in one message) — even when the user does not mention todos.",
-	"WHEN TO SKIP: Do NOT create a list for conversational/informational questions, single straightforward lookups/edits/commands, or work finishing in 1-2 quick actions. Judge the actual work rather than message length; if borderline, skip the list.",
-	"Mark a task in_progress (with a present-continuous activeForm, e.g. 'running package tests') BEFORE starting it, and completed IMMEDIATELY when done — keep at most one task in_progress, and when finishing the final step (such as synthesizing a report), mark it completed BEFORE writing your final response so a finished run never ends with a task stuck in_progress.",
-	"Never mark a task completed if tests fail, implementation is partial, or errors remain unresolved — keep it in_progress and add a blocker task instead.",
-	"Status transitions are one-way: pending → in_progress → completed (plus deleted as a tombstone; completed cannot return to in_progress). update requires id plus at least one mutable field.",
-	"Batch independent tasks via create with tasks: [{subject, ...}] (mutually exclusive with subject). Items in tasks[] cannot blockedBy each other — create prerequisites first, then dependents with blockedBy, or link later via update addBlockedBy / removeBlockedBy.",
-	"Use delete only to drop obsolete or superseded tasks; finished lists retire automatically on the next run, so do not manually delete completed tasks.",
-	"Keep subject short and imperative (e.g. 'Migrate auth middleware'); put detail in description.",
+	"Proactively call todo(action:'create') BEFORE starting work spanning 3+ distinct steps/phases (e.g., multi-file audit/edits, investigate→fix→verify, or multiple requests in one prompt) — even if unasked; skip only for Q&A or 1-2 quick actions.",
+	"Mark at most one task in_progress (with present-continuous activeForm) before starting it, and mark it completed immediately when done — always complete the final task before writing your final response.",
+	"Never mark a task completed if tests fail, work is partial, or errors remain — keep it in_progress and add a blocker task instead.",
 ];
 
 export function registerTodoTool(pi: ExtensionAPI): void {
@@ -65,7 +60,7 @@ export function registerTodoTool(pi: ExtensionAPI): void {
 		name: TOOL_NAME,
 		label: TOOL_LABEL,
 		description:
-			"Manage a live task list for multi-step work. Actions: create (one task, or several independent tasks at once via tasks[]), update (change status/fields/dependencies), list (all tasks, optionally filtered by status), get (single task details), delete (tombstone), clear (reset all). Status: pending → in_progress → completed, plus deleted tombstone. Create a list up front when work spans 3+ distinct phases or tasks; skip for quick 1-2 step requests.",
+			"Manage a live task list for multi-step work (3+ distinct phases/steps; skip 1-2 step requests). Actions: create (single via subject or batch via tasks[]), update (id + field(s)), list, get, delete (obsolete only; finished lists auto-retire), clear.",
 		promptSnippet: guidance.promptSnippet ?? DEFAULT_PROMPT_SNIPPET,
 		promptGuidelines: guidance.promptGuidelines ?? DEFAULT_PROMPT_GUIDELINES,
 		parameters: TodoParamsSchema,

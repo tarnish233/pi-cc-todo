@@ -450,3 +450,19 @@ test("session_tree and idle reload resync retirementPending to the active branch
 		restore();
 	}
 });
+
+test("todo tool metadata and default guidelines stay within a minimalist Pi token budget", () => {
+	const { restore } = withConfig({});
+	try {
+		const h = createExtensionHarness({ sessionId: "budget-check", idle: true });
+		initExtension(h.pi, async () => overlayMod);
+		const tool = h.tools.get("todo");
+		const catalogSize = JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.parameters }).length;
+		const guidelinesSize = (tool.promptGuidelines ?? []).join("\n").length;
+		assert.ok(catalogSize <= 2100, `todo tool catalog too large: ${catalogSize} chars`);
+		assert.ok(guidelinesSize <= 600, `todo promptGuidelines too large: ${guidelinesSize} chars`);
+		assert.equal(tool.promptGuidelines.length, 3);
+	} finally {
+		restore();
+	}
+});

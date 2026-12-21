@@ -70,84 +70,40 @@ export interface TaskMutationParams {
 // ---------------------------------------------------------------------------
 
 const CreateTaskInputSchema = Type.Object({
-	subject: Type.String({ description: "Task subject line" }),
-	description: Type.Optional(Type.String({ description: "Long-form task description" })),
-	activeForm: Type.Optional(
-		Type.String({
-			description: "Present-continuous spinner label shown while status is in_progress (e.g. 'writing tests')",
-		}),
-	),
-	blockedBy: Type.Optional(
-		Type.Array(Type.Number(), {
-			description:
-				"Existing task ids this item waits on. Cannot name another item in this same batch; create the prerequisite first, then the dependent with blockedBy.",
-		}),
-	),
-	owner: Type.Optional(Type.String({ description: "Agent/owner assigned to this task" })),
-	metadata: Type.Optional(
-		Type.Record(Type.String(), Type.Unknown(), {
-			description: "Arbitrary metadata",
-		}),
-	),
+	subject: Type.String(),
+	description: Type.Optional(Type.String()),
+	activeForm: Type.Optional(Type.String()),
+	blockedBy: Type.Optional(Type.Array(Type.Number(), { description: "Existing ids only (not same-batch items)." })),
+	owner: Type.Optional(Type.String()),
+	metadata: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
 });
 
 export const TodoParamsSchema = Type.Object({
 	action: StringEnum(["create", "update", "list", "get", "delete", "clear"] as const, {
-		description:
-			"Required in every call — the operation to perform: create (one task by subject, or several with tasks[]), update (change an existing task by id), list, get (one task by id), delete (tombstone by id), clear (reset all).",
+		description: "Required in every call.",
 	}),
-	subject: Type.Optional(
-		Type.String({
-			description: "Task subject line (required for create unless tasks[] is set)",
-		}),
-	),
-	description: Type.Optional(Type.String({ description: "Long-form task description" })),
+	subject: Type.Optional(Type.String({ description: "Short imperative title (single create)." })),
+	description: Type.Optional(Type.String({ description: "Task details." })),
 	activeForm: Type.Optional(
-		Type.String({
-			description: "Present-continuous spinner label shown while status is in_progress (e.g. 'writing tests')",
-		}),
+		Type.String({ description: "Present-continuous label while in_progress (e.g. 'running tests')." }),
 	),
 	status: Type.Optional(
 		StringEnum(["pending", "in_progress", "completed", "deleted"] as const, {
-			description:
-				"Set this task's status (update): one of pending, in_progress, completed, deleted. When action is list, filters returned tasks by this status.",
+			description: "Status (update: pending→in_progress→completed, or deleted) or list filter.",
 		}),
 	),
-	blockedBy: Type.Optional(
-		Type.Array(Type.Number(), {
-			description: "Initial blockedBy ids (create only)",
-		}),
-	),
-	addBlockedBy: Type.Optional(
-		Type.Array(Type.Number(), {
-			description: "Task ids to add to blockedBy (update only, additive merge)",
-		}),
-	),
-	removeBlockedBy: Type.Optional(
-		Type.Array(Type.Number(), {
-			description: "Task ids to remove from blockedBy (update only, additive merge)",
-		}),
-	),
-	owner: Type.Optional(Type.String({ description: "Agent/owner assigned to this task" })),
+	blockedBy: Type.Optional(Type.Array(Type.Number(), { description: "Prerequisite ids (create)." })),
+	addBlockedBy: Type.Optional(Type.Array(Type.Number(), { description: "Add prerequisite ids (update)." })),
+	removeBlockedBy: Type.Optional(Type.Array(Type.Number(), { description: "Remove prerequisite ids (update)." })),
+	owner: Type.Optional(Type.String({ description: "Owner." })),
 	metadata: Type.Optional(
-		Type.Record(Type.String(), Type.Unknown(), {
-			description: "Arbitrary metadata; pass null value for a key to delete that key on update",
-		}),
+		Type.Record(Type.String(), Type.Unknown(), { description: "Metadata (null deletes key on update)." }),
 	),
-	id: Type.Optional(
-		Type.Number({
-			description: "Task id (required for update, get, delete)",
-		}),
-	),
-	includeDeleted: Type.Optional(
-		Type.Boolean({
-			description: "If true, list action returns deleted (tombstoned) tasks as well. Default: false.",
-		}),
-	),
+	id: Type.Optional(Type.Number({ description: "Task id (update/get/delete)." })),
+	includeDeleted: Type.Optional(Type.Boolean({ description: "Include deleted in list." })),
 	tasks: Type.Optional(
 		Type.Array(CreateTaskInputSchema, {
-			description:
-				"Batch create: independent tasks in one call, one-of with subject. The whole list is validated then committed together. Items cannot blockedBy each other; create the prerequisite first, then the dependent with blockedBy.",
+			description: "Batch create independent tasks (mutually exclusive with subject). For dependent steps, create prerequisites first or link via update addBlockedBy.",
 		}),
 	),
 });
