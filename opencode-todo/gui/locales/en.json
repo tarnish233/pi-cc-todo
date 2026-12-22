@@ -1,0 +1,7 @@
+{
+  "todos.progress": "Todos ({{completed}}/{{total}})",
+  "todos.blockedBy": "After {{ids}}",
+  "todos.status.pending": "Pending",
+  "todos.status.in_progress": "In progress",
+  "todos.status.completed": "Completed"
+}

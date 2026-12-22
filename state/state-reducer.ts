@@ -1,4 +1,4 @@
-import type { TaskMutationParams } from "../tool/types.ts";
+import type { TaskMutationParams } from "./task-input.ts";
 import { isTransitionValid } from "./invariants.ts";
 import type { Task, TaskAction, TaskState, TaskStatus } from "./state.ts";
 import { detectCycle } from "./task-graph.ts";

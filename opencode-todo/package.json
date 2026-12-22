@@ -1,0 +1,23 @@
+{
+  "name": "@tarnish233/opencode-todo",
+  "version": "0.1.0",
+  "description": "Session tasks in OpenCode's native desktop and terminal interfaces",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["opencode", "opencode-plugin", "todo"],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarnish233/pi-cc-todo.git",
+    "directory": "opencode-todo"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.tsx",
+    "./gui-experimental": "./gui/plugin.toml",
+    "./rpc": "./rpc.ts"
+  }
+}

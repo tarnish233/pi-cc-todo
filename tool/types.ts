@@ -9,6 +9,7 @@ import {
 } from "../state/state.ts";
 
 export { STATE_ENTRY_TYPE, TOOL_NAME, type Task, type TaskAction, type TaskDetails, type TaskStatus };
+export type { CreateTaskInput, TaskMutationParams } from "../state/task-input.ts";
 
 /**
  * A `{ type: "string", enum }` schema, the form Google's API and other providers accept where
@@ -31,38 +32,6 @@ export const COMMAND_NAME = "todos";
 
 export const ERR_REQUIRES_INTERACTIVE = "/todos requires interactive mode";
 export const MSG_NO_TODOS = "No todos yet. Ask the agent to add some!";
-
-/**
- * Open-shape input bag the reducer accepts. Stays an interface so the index
- * signature (`[key: string]: unknown`) lets the runtime pass through TypeBox
- * `Static<typeof TodoParamsSchema>` without `as` casts.
- */
-/** One item in a batch `create` `tasks[]` payload. Same create-shaped fields as a single create, minus nested `tasks`. */
-export interface CreateTaskInput {
-	subject: string;
-	description?: string;
-	activeForm?: string;
-	blockedBy?: number[];
-	owner?: string;
-	metadata?: Record<string, unknown>;
-}
-
-export interface TaskMutationParams {
-	[key: string]: unknown;
-	subject?: string;
-	description?: string;
-	activeForm?: string;
-	status?: TaskStatus;
-	blockedBy?: number[];
-	addBlockedBy?: number[];
-	removeBlockedBy?: number[];
-	owner?: string;
-	metadata?: Record<string, unknown>;
-	id?: number;
-	includeDeleted?: boolean;
-	/** Batch create items. One-of with `subject` on `create`. */
-	tasks?: CreateTaskInput[];
-}
 
 // ---------------------------------------------------------------------------
 // TypeBox parameter schema — every `description` doubles as LLM-facing prompt

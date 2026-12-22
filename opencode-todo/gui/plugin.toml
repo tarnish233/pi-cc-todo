@@ -1,0 +1,7 @@
+id = "opencode-todo"
+name = "opencode-todo"
+version = "0.1.0"
+contract = "1.22"
+entry = "init.js"
+description = "Track session tasks above the composer · 在输入框上方查看会话待办"
+capabilities = ["server-rpc"]

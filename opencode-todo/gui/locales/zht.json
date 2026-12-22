@@ -1,0 +1,7 @@
+{
+  "todos.progress": "待辦（{{completed}}/{{total}}）",
+  "todos.blockedBy": "前置任務 {{ids}}",
+  "todos.status.pending": "待辦",
+  "todos.status.in_progress": "進行中",
+  "todos.status.completed": "已完成"
+}

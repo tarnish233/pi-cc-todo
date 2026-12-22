@@ -1,8 +1,8 @@
 import type { Task, TaskAction, TaskDetails, TaskState } from "../state/state.ts";
 import type { Op } from "../state/state-reducer.ts";
 import { deriveBlocks } from "../state/task-graph.ts";
+import type { TaskMutationParams } from "../state/task-input.ts";
 import { formatActiveForm, formatTaskRefs, sanitizeTerminalText } from "./sanitize.ts";
-import type { TaskMutationParams } from "./types.ts";
 
 /**
  * Format a single task as a `[status] #id subject [(activeForm)] [⛓ #dep,…]`

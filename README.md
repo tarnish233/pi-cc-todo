@@ -5,6 +5,12 @@ and a `/todos` command. Forked from
 [`@juicesharp/rpiv-todo`](https://github.com/juicesharp/rpiv-mono/tree/main/packages/rpiv-todo)
 2.16.0 (MIT), with four deliberate changes.
 
+This repository also maintains [opencode-todo](opencode-todo/README.md), the
+OpenCode V2 plugin. Both adapters use the task model, reducer, dependency checks,
+and tool results in `state/` and `tool/`. The Pi package installs from the root;
+the OpenCode plugin installs from `opencode-todo/` in a checkout or from a
+standalone package staged by `npm run build:opencode`.
+
 ## What the fork changes
 
 **1. Finished batches are retired in state, not masked in the render layer.**
