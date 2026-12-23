@@ -10,8 +10,9 @@
  *     Upstream kept them in TaskState forever and only hid them inside
  *     TodoOverlay, so every compaction reset that mask and re-flooded the panel.
  *     This fork keeps full `Todos (done/total)` progress while a batch still has
- *     active (`pending` / `in_progress`) work, and turns the finished batch into
- *     tombstones when the next run begins (see retireCompleted() below).
+ *     active (`pending` / `in_progress`) work, and retires the finished batch
+ *     when the next run begins (clearing and resetting `nextId` to 1 when
+ *     `keepCompleted` is 0, or keeping the last `keepCompleted` completed items).
  *  2. TodoOverlay is a pure projection of TaskState — no separate render-side
  *     hidden-ID sets, so `keepCompleted`, `clearCompletedOnNewBatch: false`,
  *     compaction, and `/tree` branch switches all behave consistently.
@@ -76,8 +77,9 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 	// them in state at the natural batch boundary: while `pending` / `in_progress`
 	// tasks remain, `Todos (done/total)` keeps full progress across turns; once
 	// the entire batch is `completed` and the run settles (or an already-settled
-	// session is resumed/reloaded/switched onto via `/tree`), the next run turns
-	// those finished tasks into tombstones (sparing `keepCompleted`).
+	// session is resumed/reloaded/switched onto via `/tree`), the next run retires
+	// the finished batch (clearing and resetting `nextId` to 1 when `keepCompleted`
+	// is 0, or pruning older items when `keepCompleted > 0`).
 	//
 	// `agent_settled` arms the per-session pending set rather than `agent_end`:
 	// Pi auto-retries and auto-compacts between `agent_end` and the real idle
@@ -105,7 +107,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		// never leaves store and session log out of sync.
 		try {
 			pi.appendEntry(STATE_ENTRY_TYPE, {
-				action: "delete",
+				action: next.tasks.length === 0 ? "clear" : "delete",
 				params: { reason: "retire-completed-on-new-batch" },
 				tasks: next.tasks,
 				nextId: next.nextId,

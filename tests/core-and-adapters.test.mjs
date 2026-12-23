@@ -123,7 +123,7 @@ test("detectCycle honors removeBlockedBy in the same update and deriveBlocks ski
 	assert.equal(deletedThree.state.tasks[0].blockedBy, undefined);
 	assert.equal(graph.deriveBlocks(deletedThree.state.tasks).get(3), undefined);
 
-	// Retiring completed tasks with keepCompleted > 0 strips references to newly retired IDs.
+	// Retiring completed tasks with keepCompleted > 0 prunes older items and strips dangling deps while preserving nextId.
 	const finished = {
 		tasks: [
 			{ id: 1, subject: "step 1", status: "completed" },
@@ -131,10 +131,15 @@ test("detectCycle honors removeBlockedBy in the same update and deriveBlocks ski
 		],
 		nextId: 3,
 	};
-	const retired = reducer.retireCompletedTasks(finished, 1);
-	assert.equal(retired.tasks[0].status, "deleted");
-	assert.equal(retired.tasks[1].status, "completed");
-	assert.equal(retired.tasks[1].blockedBy, undefined);
+	const retiredKeepOne = reducer.retireCompletedTasks(finished, 1);
+	assert.deepEqual(retiredKeepOne, {
+		tasks: [{ id: 2, subject: "step 2", status: "completed" }],
+		nextId: 3,
+	});
+
+	// Retiring completed tasks with keepCompleted === 0 resets cleanly to empty state & nextId = 1 even with prior deps.
+	const retiredAll = reducer.retireCompletedTasks(finished, 0);
+	assert.deepEqual(retiredAll, { tasks: [], nextId: 1 });
 });
 
 test("clear on already empty state does not mark state changed", () => {
@@ -378,6 +383,14 @@ test("OpenCode Desktop GUI shows activeForm/blockedBy, normalizes event serverId
 
 	const todoUi = loadGuiScript(todoUiPath, { "@opencode/ui": uiStub });
 	const { todoPill, todoList } = todoUi;
+	const plainTasks = [
+		{ id: 13, subject: "Audit", status: "completed" },
+		{ id: 14, subject: "Build", status: "in_progress", activeForm: "Building app" },
+	];
+	const plainList = todoList(plainTasks, i18n, { version: "1", dark: false, fills: new Map(), now: 0 });
+	assert.equal(plainList.children[0].props.renderRow(0).children[1].children[0].runs[0].text, "Audit");
+	assert.equal(plainList.children[0].props.renderRow(1).children[1].children[0].text, "Build (Building app)");
+
 	const tasks = [
 		{ id: 1, subject: "Build", status: "in_progress", activeForm: "Building app", blockedBy: [9] },
 		{ id: 2, subject: "Corrupt", status: "unexpected_status" },

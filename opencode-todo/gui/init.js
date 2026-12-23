@@ -150,25 +150,22 @@ module.exports = plugin.defineWindow((ctx) => {
   function entryFor(server, sessionId, directory) {
     const key = JSON.stringify([server, sessionId, directory]);
     const existing = entries.get(key);
-    if (existing) return touchEntry(key, existing);
+    if (existing) return { entry: touchEntry(key, existing), created: false };
     const entry = {
       key, server, sessionId, directory, tasks: [], version: 0, dirty: false, loading: false,
       fills: new Map(), animating: false,
     };
     if (entries.size >= 24) evictOldestIdle();
     entries.set(key, entry);
-    return entry;
+    return { entry, created: true };
   }
 
   function planFor({ sessionId, directory }) {
     if (!sessionId || !directory) return null;
     const route = App.Route();
     const target = normalizeServerKey(route?.sessionId === sessionId ? route.server : Servers.Current());
-    const key = JSON.stringify([target, sessionId, directory]);
-    const existing = entries.get(key);
-    if (existing) return touchEntry(key, existing);
-    const entry = entryFor(target, sessionId, directory);
-    task.defer(() => refresh(entry));
+    const { entry, created } = entryFor(target, sessionId, directory);
+    if (created) task.defer(() => refresh(entry));
     return entry;
   }
 
@@ -207,7 +204,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function refreshRoute(route) {
     const plan = route?.kind === "session" && route.sessionId && route.directory
-      ? entryFor(normalizeServerKey(route.server), route.sessionId, route.directory) : null;
+      ? entryFor(normalizeServerKey(route.server), route.sessionId, route.directory).entry : null;
     if (openEntry && openEntry !== plan) closeMenu();
     if (plan) refresh(plan);
   }

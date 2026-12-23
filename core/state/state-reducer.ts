@@ -1,6 +1,6 @@
 import type { TaskMutationParams } from "./task-input.ts";
 import { isTransitionValid } from "./invariants.ts";
-import type { Task, TaskAction, TaskState, TaskStatus } from "./state.ts";
+import { freshEmptyState, type Task, type TaskAction, type TaskState, type TaskStatus } from "./state.ts";
 import { detectCycle } from "./task-graph.ts";
 
 /**
@@ -60,7 +60,7 @@ function mergeMetadata(
 	current: Record<string, unknown> | undefined,
 	patch: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
-	if (patch === undefined) return current;
+	if (!patch || typeof patch !== "object" || Array.isArray(patch)) return current;
 	const merged: Record<string, unknown> = { ...(current ?? {}) };
 	for (const [k, v] of Object.entries(patch)) {
 		if (v === null || v === undefined) delete merged[k];
@@ -369,19 +369,40 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 }
 
 /**
- * Tombstone completed tasks once a batch has finished, sparing the most recent
- * `keepCompleted` completed tasks. Pure single-pass transition; returns `state`
- * by reference when nothing changes.
+ * Retire finished tasks once a batch has completed:
+ * - `keepCompleted === 0` (default) on a settled batch: clear all tasks and
+ *   reset `nextId` to `1` so the next batch starts cleanly at `#1` and
+ *   persisted snapshots do not grow with old history.
+ * - `keepCompleted > 0`: keep only the most recent `keepCompleted` completed
+ *   tasks (pruning older completed tasks and stale tombstones, and stripping
+ *   dangling `blockedBy` references) while keeping `nextId` monotonic.
+ *
+ * Pure single-pass transition; returns `state` by reference when nothing changes.
  */
 export function retireCompletedTasks(state: TaskState, keepCompleted = 0): TaskState {
 	const completed = state.tasks.filter((t) => t.status === "completed");
 	const keep = Math.max(0, Math.floor(keepCompleted));
-	if (completed.length <= keep) return state;
+	if (completed.length === 0) return state;
 
-	const retireIds = new Set(completed.slice(0, completed.length - keep).map((t) => t.id));
-	const tombstoned = state.tasks.map((t) => (retireIds.has(t.id) ? { ...t, status: "deleted" as const } : t));
+	const hasActive = state.tasks.some((t) => t.status === "pending" || t.status === "in_progress");
+	if (!hasActive && keep === 0) {
+		return freshEmptyState();
+	}
+
+	const keptCompletedIds = new Set(keep > 0 ? completed.slice(-keep).map((t) => t.id) : []);
+	const nextTasks: Task[] = [];
+	const prunedIds = new Set<number>();
+	for (const task of state.tasks) {
+		if (task.status === "pending" || task.status === "in_progress" || keptCompletedIds.has(task.id)) {
+			nextTasks.push(task);
+		} else {
+			prunedIds.add(task.id);
+		}
+	}
+	if (prunedIds.size === 0) return state;
+
 	return {
-		tasks: stripDeletedDeps(tombstoned, retireIds),
+		tasks: stripDeletedDeps(nextTasks, prunedIds),
 		nextId: state.nextId,
 	};
 }

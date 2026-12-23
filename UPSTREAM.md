@@ -38,8 +38,10 @@ parsers. Do not drop it when syncing.
 ## Intentional behaviour differences
 
 1. Multi-turn batches keep full `Todos (done/total)` progress until every task
-   in the batch is `completed`; once settled, the next run turns completed tasks
-   into tombstones (sparing `keepCompleted`).
+   in the batch is `completed`; once settled, the next run retires completed
+   tasks (`keepCompleted: 0` clears them and resets `nextId` to `1`;
+   `keepCompleted > 0` prunes older entries while keeping the last N completed
+   tasks and monotonic `nextId`).
 2. `TodoOverlay` renders directly from `TaskState`, so compaction, `/tree`
    branch navigation, `/reload`, and session resume never re-flood or mis-hide
    rows.

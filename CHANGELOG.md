@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 - 2026-12-23
+
+- **Clean batch-retirement reset (`core/`)**: When a finished batch retires with `keepCompleted: 0` (default), clear completed tasks and reset `nextId` back to `1` (even if the retired batch had `blockedBy` dependencies), keeping numbering fresh across batches and preventing snapshot bloat in long sessions. When `keepCompleted > 0`, prune older completed items and stale tombstones while preserving monotonic `nextId`.
+- **OpenCode UI parity & performance (`@tarnish233/opencode-todo` 0.1.4)**:
+  - Hide `#id` in OpenCode Desktop and TUI unless at least one visible task has `blockedBy` dependencies, matching Pi's overlay.
+  - Memoize the OpenCode TUI `createResource` source as a primitive string key so unrelated session signal updates do not trigger redundant `api.get` RPC fetches.
+  - Deduplicate Desktop `entryFor`/`planFor` cache lookups and guard `mergeMetadata` against non-object values.
+
 ## 0.4.0 - 2026-12-23
 
 ### Changed

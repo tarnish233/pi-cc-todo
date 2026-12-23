@@ -22,8 +22,10 @@ Upstream kept completed tasks in `TaskState` forever and only masked them inside
 re-flooding the panel with its finished backlog. This fork keeps full
 `Todos (done/total)` progress across turns while any task in the batch is still
 `pending` or `in_progress`; once the whole batch finishes and the run settles,
-the next run turns those completed tasks into tombstones. History stays
-resolvable for `get` lookups while the panel and `list` stay clean.
+the next run retires the finished batch (`keepCompleted: 0` clears it and resets
+numbering back to `#1` so snapshots stay small; `keepCompleted > 0` keeps only
+the last N completed tasks while preserving monotonic IDs). Mid-batch `delete`
+still leaves tombstones so IDs are never reused within an active batch.
 
 ```json
 { "clearCompletedOnNewBatch": true, "keepCompleted": 0 }
@@ -57,7 +59,7 @@ and row budget — is upstream's design, kept intact.
 Install the tagged release from GitHub:
 
 ```sh
-pi install git:github.com/tarnish233/pi-cc-todo@v0.4.0
+pi install git:github.com/tarnish233/pi-cc-todo@v0.4.1
 ```
 
 For a local checkout, use `pi install ./pi-cc-todo` from its parent directory,

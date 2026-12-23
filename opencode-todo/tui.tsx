@@ -24,11 +24,12 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function TodoItem(props: { theme: Plugin.Context["theme"]; todo: VisibleTask }) {
+function TodoItem(props: { theme: Plugin.Context["theme"]; todo: VisibleTask; showId: boolean }) {
   const fg = () => props.todo.status === "in_progress"
     ? props.theme.text.feedback.warning.base
     : props.theme.text.muted;
   const marker = () => markers[props.todo.status] ?? "[ ]";
+  const prefix = () => props.showId ? `#${props.todo.id} ` : "";
   const deps = () => props.todo.blockedBy?.length
     ? ` ⛓ ${props.todo.blockedBy.map((id) => `#${id}`).join(", ")}`
     : "";
@@ -37,7 +38,7 @@ function TodoItem(props: { theme: Plugin.Context["theme"]; todo: VisibleTask }) 
     <box flexDirection="row" gap={0}>
       <text flexShrink={0} fg={fg()}>{marker()}{" "}</text>
       <text flexGrow={1} wrapMode="word" fg={fg()}>
-        #{props.todo.id}{" "}{props.todo.status === "in_progress" && props.todo.activeForm
+        {prefix()}{props.todo.status === "in_progress" && props.todo.activeForm
           ? props.todo.activeForm : props.todo.subject}{deps()}
       </text>
     </box>
@@ -59,19 +60,18 @@ export default Plugin.define({
         disposed = true;
       });
 
-      const source = () => {
+      // Return a primitive memo key so SolidJS only refetches when sessionID or
+      // location actually changes, not on unrelated session signal updates.
+      const source = createMemo(() => {
         const location = context.data.session.get(props.sessionID)?.location;
-        return {
-          sessionID: props.sessionID,
-          directory: location?.directory,
-          workspace: location?.workspaceID,
-        };
-      };
+        return JSON.stringify([props.sessionID, location?.directory ?? "", location?.workspaceID ?? ""]);
+      });
 
-      const [plan, { refetch }] = createResource(source, async ({ sessionID, directory, workspace }) => {
+      const [plan, { refetch }] = createResource(source, async (sourceKey) => {
+        const [sessionID, directory, workspace] = JSON.parse(sourceKey) as [string, string, string];
         const generation = ++fetchGeneration;
         const options = directory || workspace
-          ? { location: { directory, workspace } }
+          ? { location: { ...(directory ? { directory } : {}), ...(workspace ? { workspace } : {}) } }
           : undefined;
         for (let i = 0; i < COLD_START_DELAYS_MS.length; i++) {
           const delay = COLD_START_DELAYS_MS[i];
@@ -106,6 +106,7 @@ export default Plugin.define({
         return current?.sessionID === props.sessionID ? current.tasks : [];
       });
       const foldable = () => tasks().length > 2;
+      const showIds = createMemo(() => tasks().some((item) => (item.blockedBy?.length ?? 0) > 0));
       const remaining = createMemo(() =>
         tasks().filter((item) => item.status === "pending" || item.status === "in_progress").length,
       );
@@ -134,7 +135,7 @@ export default Plugin.define({
               </text>
             </box>
             <Show when={!foldable() || view.open}>
-              <For each={tasks()}>{(item) => <TodoItem theme={theme} todo={item} />}</For>
+              <For each={tasks()}>{(item) => <TodoItem theme={theme} todo={item} showId={showIds()} />}</For>
             </Show>
           </box>
         </Show>

@@ -5,8 +5,8 @@
 ## 行为
 
 - `todo` 支持 `create`（单项或批量）、`update`、`list`、`get`、`delete` 和 `clear`。任务有独立编号，依赖引用和状态变更由原 Pi reducer 校验。
-- 清单保存在运行会话的 OpenCode 服务上，重启和压缩上下文后可继续使用。整批完成后，在下一次真正开始执行时归档；`get` 仍能按编号查看已归档项。可通过插件选项配置 `clearCompletedOnNewBatch: false` 或 `keepCompleted: 2`。
-- 桌面输入框上方显示当前任务，点击胶囊打开带 `#编号` 的清单。TUI 的会话侧栏显示同一份状态。
+- 清单保存在运行会话的 OpenCode 服务上，重启和压缩上下文后可继续使用。整批完成后，在下一次真正开始执行时归档并清空重置编号从 `#1` 开始；可通过插件选项配置 `clearCompletedOnNewBatch: false`，或 `keepCompleted: 2`（保留最近 N 条已完成任务并继续递增编号）。
+- 桌面输入框上方显示当前任务，点击胶囊打开清单（存在前置依赖时显示 `#编号` 与依赖关系）。TUI 的会话侧栏显示同一份状态。
 - 插件注册 `todo` 后从工具列表移除内置 `todowrite`，沿用其权限规则。保留 `experimental.todo: true`，停用本插件即可恢复内置工具。
 
 ## 安装

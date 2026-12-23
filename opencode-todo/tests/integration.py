@@ -225,11 +225,10 @@ def run_test(executable, home, workspace, model_port):
         api(f"/api/session/{session}/compact", {})
         wait(api, session)
         assert get(api, session) == finished, "Compaction retired the batch prematurely"
-        turn(api, session, "New execution", [[todo("get", id=1)]])
-        assert get(api, session) == [], "The previous batch was not retired"
-        history = api(f"/api/session/{session}/message?limit=8")["data"]
-        assert any("#1 [deleted] Read" in str(message) for message in history), "Retired task could not be retrieved"
-        print("Restart, per-session storage, compaction, next-run retirement and retained IDs: passed")
+        turn(api, session, "New execution", [[todo("create", subject="Fresh batch")]])
+        fresh = get(api, session)
+        assert fresh == [{"id": 1, "subject": "Fresh batch", "status": "pending"}], fresh
+        print("Restart, per-session storage, compaction, next-run retirement and fresh ID reset: passed")
 
     configure(home, model_port, enabled=False)
     with service(executable, home, workspace) as api:

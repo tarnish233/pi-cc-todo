@@ -187,7 +187,7 @@ test("selectIsBatchCompleted requires >=1 completed and zero active tasks", () =
 	);
 });
 
-test("retireCompletedTasks tombstones finished work while sparing keepCompleted", () => {
+test("retireCompletedTasks resets numbering on full sweep and prunes older items when keepCompleted > 0", () => {
 	const state = stateWith([
 		{ status: "completed", subject: "one" },
 		{ status: "completed", subject: "two" },
@@ -195,16 +195,18 @@ test("retireCompletedTasks tombstones finished work while sparing keepCompleted"
 	]);
 	const keptTwo = reducer.retireCompletedTasks(state, 2);
 	assert.deepEqual(
-		keptTwo.tasks.map((t) => t.status),
-		["deleted", "completed", "completed"],
+		keptTwo.tasks.map((t) => ({ id: t.id, status: t.status })),
+		[
+			{ id: 2, status: "completed" },
+			{ id: 3, status: "completed" },
+		],
 	);
+	assert.equal(keptTwo.nextId, 4);
 	assert.equal(reducer.retireCompletedTasks(keptTwo, 2), keptTwo, "no-op returns same reference");
 
 	const sweptAll = reducer.retireCompletedTasks(state, 0);
-	assert.deepEqual(
-		sweptAll.tasks.map((t) => t.status),
-		["deleted", "deleted", "deleted"],
-	);
+	assert.deepEqual(sweptAll, { tasks: [], nextId: 1 });
+	assert.equal(reducer.retireCompletedTasks(sweptAll, 0), sweptAll, "already empty returns same reference");
 });
 
 test("reducer enforces state transitions and prepareTodoArguments decodes stringified tasks[]", () => {
@@ -306,14 +308,15 @@ test("unfinished multi-turn batch keeps full Todos (2/4) progress across runs", 
 		await h.emit("agent_settled", { aborted: false });
 		assert.ok(h.renderOverlay()[0].includes("Todos (4/4)"));
 
-		// Run 3 begins: NOW the finished batch retires into tombstones and hides the widget.
+		// Run 3 begins: NOW the finished batch (even with blockedBy deps) clears cleanly and resets nextId to 1.
 		await h.emit("agent_start");
 		assert.equal(h.renderOverlay(), undefined);
 		const listed = await h.callTodo({ action: "list", includeDeleted: true });
-		assert.deepEqual(
-			listed.details.tasks.map((t) => t.status),
-			["deleted", "deleted", "deleted", "deleted"],
-		);
+		assert.deepEqual(listed.details.tasks, []);
+		assert.equal(listed.details.nextId, 1);
+
+		const fresh = await h.callTodo({ action: "create", subject: "fresh batch task" });
+		assert.equal(fresh.details.tasks[0].id, 1);
 	} finally {
 		restore();
 	}
@@ -371,10 +374,14 @@ test("session_compact never resurrects retired tasks and preserves in-progress b
 		await h.callTodo({ action: "update", id: 1, status: "completed" });
 		await h.emit("agent_settled", { aborted: false });
 
-		// Next run retires batch 1 and starts batch 2 (1/2 completed).
+		// Next run retires batch 1 (resetting nextId to 1) and starts batch 2 (1/2 completed).
 		await h.emit("agent_start");
-		await h.callTodo({ action: "create", tasks: [{ subject: "b2-1" }, { subject: "b2-2" }] });
-		await h.callTodo({ action: "update", id: 2, status: "completed" });
+		const batch2 = await h.callTodo({ action: "create", tasks: [{ subject: "b2-1" }, { subject: "b2-2" }] });
+		assert.deepEqual(
+			batch2.details.tasks.map((t) => t.id),
+			[1, 2],
+		);
+		await h.callTodo({ action: "update", id: 1, status: "completed" });
 		await h.emit("session_compact");
 
 		const lines = h.renderOverlay();
@@ -445,8 +452,9 @@ test("session_tree and idle reload resync retirementPending to the active branch
 
 		await resumed.emit("agent_start");
 		assert.equal(resumed.renderOverlay(), undefined);
-		const afterRetire = await resumed.callTodo({ action: "get", id: 1 });
-		assert.equal(afterRetire.details.tasks[0].status, "deleted");
+		const afterRetire = await resumed.callTodo({ action: "list", includeDeleted: true });
+		assert.deepEqual(afterRetire.details.tasks, []);
+		assert.equal(afterRetire.details.nextId, 1);
 	} finally {
 		restore();
 	}

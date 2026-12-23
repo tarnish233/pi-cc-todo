@@ -75,10 +75,11 @@ function completionDisc(from, elapsed) {
   return { kind: "polygon", points, fill };
 }
 
-function taskTitle(item) {
+function taskTitle(item, showId) {
+  const prefix = showId ? `#${item.id} ` : "";
   const active = item.status === "in_progress" && item.activeForm ? ` (${item.activeForm})` : "";
   const deps = item.blockedBy?.length ? ` ⛓ ${item.blockedBy.map((id) => `#${id}`).join(", ")}` : "";
-  return `#${item.id} ${item.subject}${active}${deps}`;
+  return `${prefix}${item.subject}${active}${deps}`;
 }
 
 function rowWords(title, status, color, elapsed) {
@@ -97,10 +98,10 @@ function rowWords(title, status, color, elapsed) {
   })])]);
 }
 
-function todoRow(item, i18n, dark, motion, now) {
+function todoRow(item, i18n, dark, motion, now, showId) {
   const { textColor } = statusStyle(item.status);
-  const title = taskTitle(item);
-  const a11yTitle = `#${item.id} ${item.subject}`;
+  const title = taskTitle(item, showId);
+  const a11yTitle = showId ? `#${item.id} ${item.subject}` : item.subject;
   const stateLabel = i18n.T(`todos.status.${item.status}`);
   const deps = item.blockedBy?.length
     ? i18n.T("todos.blockedBy", { ids: item.blockedBy.map((id) => `#${id}`).join(", ") })
@@ -124,13 +125,14 @@ function todoRow(item, i18n, dark, motion, now) {
 
 function todoList(tasks, i18n, { version, dark, fills, now, anchorKey }) {
   const activeIndex = tasks.findIndex(({ status }) => status === "in_progress");
+  const showIds = tasks.some(({ blockedBy }) => blockedBy?.length > 0);
   const list = ui.virtualList({
     key: "todo-rows", w: "full", pin: anchorKey ? FILL_BOX : undefined, maxH: anchorKey ? LIST_HEIGHT : 232, role: "list",
     count: tasks.length, estimatedRowHeight: 28, version,
     rowVersions: tasks.map(({ id }) => fills.has(id) ? now : 0),
     scrollToIndex: activeIndex < 0 ? undefined : activeIndex,
     rowKey: (index) => String(tasks[index].id),
-    renderRow: (index) => todoRow(tasks[index], i18n, dark, fills.get(tasks[index].id), now),
+    renderRow: (index) => todoRow(tasks[index], i18n, dark, fills.get(tasks[index].id), now, showIds),
   });
   // The standard composer menu already supplies the frame and 4.5 pt of the list inset.
   if (!anchorKey) return ui.col({ w: "full", pad: INSET - 4.5 }, [list]);
@@ -142,12 +144,12 @@ function todoList(tasks, i18n, { version, dark, fills, now, anchorKey }) {
   }, [
     // Let Rune measure the widest title with the same font, without adding a visible row.
     ui.col({ h: 0, clip: true, opacity: 0, px: 18, role: "none" }, tasks.map((item) => (
-      ui.text(taskTitle(item), ROW_TEXT, { noWrap: true, truncate: true, role: "none" })
+      ui.text(taskTitle(item, showIds), ROW_TEXT, { noWrap: true, truncate: true, role: "none" })
     ))),
     ui.box({ w: "full", maxH: LIST_HEIGHT, clip: true }, [
       // Give the anchor the wrapped height before the virtual rows are mounted.
       ui.col({ w: "full", opacity: 0, role: "none" }, tasks.map((item) => (
-        ui.text(taskTitle(item), ROW_TEXT, { w: "full", px: 18, py: 4, wrap: true, role: "none" })
+        ui.text(taskTitle(item, showIds), ROW_TEXT, { w: "full", px: 18, py: 4, wrap: true, role: "none" })
       ))),
       list,
     ]),
