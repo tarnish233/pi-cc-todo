@@ -10,5 +10,5 @@
 		"allowImportingTsExtensions": true,
 		"types": ["node"]
 	},
-	"include": ["*.ts", "state/*.ts", "tool/*.ts", "view/*.ts"]
+	"include": ["index.ts", "core/**/*.ts", "pi/**/*.ts"]
 }

@@ -13,21 +13,16 @@ const destination = await mkdtemp(path.join(parent, `${adapter}-`));
 try {
 	// Keep the same relative layout as the checkout so both installations run
 	// the same TypeScript sources, without requiring a Pi install or a build tool.
-	const files = [
-		`${adapter}/index.ts`, `${adapter}/tool.ts`, `${adapter}/rpc.ts`, `${adapter}/tui.tsx`, `${adapter}/gui`,
-		...[
-			"state/invariants.ts", "state/selectors.ts", "state/state-reducer.ts", "state/state.ts",
-			"state/task-graph.ts", "state/task-input.ts", "tool/response-envelope.ts", "tool/sanitize.ts",
-		].map((file) => `${adapter}/shared/${file}`),
-	];
-	for (const file of files) {
-		const target = path.join(destination, file);
-		await mkdir(path.dirname(target), { recursive: true });
-		await cp(path.join(root, file), target, {
-			recursive: true,
-			filter: (entry) => !path.basename(entry).startsWith("."),
-		});
+	const pluginDir = path.join(destination, adapter);
+	const copyOptions = {
+		recursive: true,
+		filter: (entry) => !path.basename(entry).startsWith("."),
+	};
+	await mkdir(pluginDir);
+	for (const file of ["index.ts", "tool.ts", "rpc.ts", "tui.tsx", "gui"]) {
+		await cp(path.join(source, file), path.join(pluginDir, file), copyOptions);
 	}
+	await cp(path.join(root, "core"), path.join(pluginDir, "shared"), copyOptions);
 
 	manifest.exports = Object.fromEntries(Object.entries(manifest.exports).map(([name, entry]) => [
 		name, `./${adapter}/${entry.slice(2)}`,

@@ -10,7 +10,7 @@
  * upstream diffs readable.
  */
 
-import type { TaskStatus } from "./state.ts";
+import type { TaskStatus } from "../../core/state/state.ts";
 
 /** English-only passthrough. The `key` is intentionally unused. */
 export function t(_key: string, fallback: string): string {

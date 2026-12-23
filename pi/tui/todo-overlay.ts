@@ -16,17 +16,12 @@
 import type { ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { type TUI, truncateToWidth } from "@earendil-works/pi-tui";
-import { COLLAPSE_KEY_OFF, getMaxWidgetLines, resolveCollapseKey } from "./config.ts";
-import { formatStatusLabel, t } from "./state/labels.ts";
-import {
-	selectOverlayLayout,
-	selectShowTaskIds,
-	selectTodoCounts,
-	selectVisibleTasks,
-} from "./state/selectors.ts";
-import type { Task } from "./state/state.ts";
-import { getRenderState } from "./state/store.ts";
-import { formatOverlayTaskLine } from "./view/format.ts";
+import { selectTodoCounts, selectVisibleTasks } from "../../core/state/selectors.ts";
+import type { TaskState } from "../../core/state/state.ts";
+import { COLLAPSE_KEY_OFF, getMaxWidgetLines, resolveCollapseKey } from "../config.ts";
+import { formatOverlayTaskLine } from "./format.ts";
+import { formatStatusLabel, t } from "./labels.ts";
+import { selectOverlayLayout, selectShowTaskIds } from "./overlay-layout.ts";
 
 const WIDGET_KEY = "pi-cc-todo";
 
@@ -45,6 +40,8 @@ export class TodoOverlay {
 	private tui: TUI | undefined;
 	private collapsed = false;
 
+	constructor(private readonly readState: () => TaskState) {}
+
 	setUICtx(ctx: ExtensionUIContext): void {
 		// Identity-compare so repeat session_start handlers are idempotent;
 		// on identity change (/reload) invalidate so update() re-registers.
@@ -57,7 +54,7 @@ export class TodoOverlay {
 
 	update(): void {
 		if (!this.uiCtx) return;
-		const hasVisible = selectVisibleTasks(getRenderState()).length > 0;
+		const hasVisible = selectVisibleTasks(this.readState()).length > 0;
 
 		if (!hasVisible) {
 			if (this.widgetRegistered) {
@@ -123,15 +120,14 @@ export class TodoOverlay {
 		const maxWidgetLines = getMaxWidgetLines();
 		if (maxWidgetLines === 0) return [];
 
-		const state = getRenderState();
+		const state = this.readState();
 		const overlayTasks = selectVisibleTasks(state);
 		if (overlayTasks.length === 0) return [];
 
-		const overlayState = { tasks: overlayTasks as Task[], nextId: state.nextId };
 		const truncate = (line: string): string => truncateToWidth(line, width, "…");
-		const counts = selectTodoCounts(overlayState);
+		const counts = selectTodoCounts(state);
 		const hasActive = counts.pending > 0 || counts.inProgress > 0;
-		const showIds = selectShowTaskIds(overlayState);
+		const showIds = selectShowTaskIds(state);
 
 		const headingColor = hasActive ? "accent" : "dim";
 		const headingIcon = hasActive ? "●" : "○";
@@ -161,7 +157,7 @@ export class TodoOverlay {
 		// expand/collapse shortcut also expands this live widget. Optional chaining
 		// preserves compatibility with hosts predating getToolsExpanded().
 		const bodyBudget = this.uiCtx?.getToolsExpanded?.() === true ? overlayTasks.length : maxWidgetLines - 1;
-		const layout = selectOverlayLayout(overlayState, bodyBudget);
+		const layout = selectOverlayLayout(state, bodyBudget);
 		for (const task of layout.visible) {
 			lines.push(truncate(`${theme.fg("dim", "├─")} ${formatOverlayTaskLine(task, theme, showIds)}`));
 		}

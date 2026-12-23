@@ -1,11 +1,11 @@
-import { freshEmptyState, type Task, type TaskState } from "./state.ts";
+import { freshEmptyState, type Task, type TaskState } from "../../core/state/state.ts";
 
 /**
  * Per-session live state: a Map partitioned by session id, so a detached/child
  * session (distinct sid) can never read or clobber another session's tasks.
  *
  * The Map is the single mutation seam — only `commitState` / `replaceState` /
- * `evictSession` write it; the reducer (`state/state-reducer.ts`) stays pure.
+ * `evictSession` write it; the shared reducer stays pure.
  */
 const sessions = new Map<string, TaskState>();
 
@@ -13,16 +13,14 @@ const sessions = new Map<string, TaskState>();
  * Ctx-less render pointer: which slot do the ctx-free readers (the overlay's
  * `getSnapshot()`, the tool's `renderCall()`) render? Set when the first UI
  * session claims the foreground, before the overlay is loaded (creator-ownership
- * — see `index.ts`). A *distinct* concept from the three task-state mutation
+ * — see `pi/adapter.ts`). A *distinct* concept from the three task-state mutation
  * seams; it is not a 4th writer of task state.
  */
 let activeRenderSession = "";
 
 /**
- * Session-id extractor. Structural ctx type (no Pi-runtime import) —
- * mirrors `replay.ts`'s ctx shape so `state/` stays Pi-import-free. Returns
- * `… ?? ""` so an unknown/empty session resolves to "" rather than undefined
- * (keeps the key a plain string for callers and the `index.ts` sid-gate).
+ * Read the Pi session ID without importing the runtime. Use an empty string
+ * when Pi has no session ID yet.
  */
 export function sid(ctx: { sessionManager: { getSessionId(): string } }): string {
 	return ctx.sessionManager.getSessionId() ?? "";
@@ -53,7 +51,7 @@ export function getState(sessionId: string): TaskState {
 }
 
 /**
- * Replay seam. Lifecycle handlers in `index.ts` call this on
+ * Replay seam. Lifecycle handlers in `pi/adapter.ts` call this on
  * `session_start` / `session_compact` / `session_tree` after
  * `replayFromBranch` decodes the latest snapshot, keyed to the session.
  */
@@ -90,7 +88,7 @@ export function setActiveRenderSession(sessionId: string): void {
 }
 
 /**
- * Reads the foreground render pointer — the sid the `index.ts` sid-gate compares
+ * Reads the foreground render pointer — the sid the Pi adapter compares
  * against, and the slot `getRenderState()` resolves to. Distinct from
  * `setActiveRenderSession` (the writer): the gate *reads* this pointer, and
  * foreground teardown must *clear* it.

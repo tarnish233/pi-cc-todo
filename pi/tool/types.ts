@@ -1,15 +1,4 @@
 import { type Static, type TUnsafe, Type } from "typebox";
-import {
-	STATE_ENTRY_TYPE,
-	TOOL_NAME,
-	type Task,
-	type TaskAction,
-	type TaskDetails,
-	type TaskStatus,
-} from "../state/state.ts";
-
-export { STATE_ENTRY_TYPE, TOOL_NAME, type Task, type TaskAction, type TaskDetails, type TaskStatus };
-export type { CreateTaskInput, TaskMutationParams } from "../state/task-input.ts";
 
 /**
  * A `{ type: "string", enum }` schema, the form Google's API and other providers accept where
@@ -24,14 +13,6 @@ function StringEnum<const T extends readonly string[]>(
 }
 
 export const TOOL_LABEL = "Todo";
-export const COMMAND_NAME = "todos";
-
-// ---------------------------------------------------------------------------
-// User-facing strings (kept stable for /todos UX parity).
-// ---------------------------------------------------------------------------
-
-export const ERR_REQUIRES_INTERACTIVE = "/todos requires interactive mode";
-export const MSG_NO_TODOS = "No todos yet. Ask the agent to add some!";
 
 // ---------------------------------------------------------------------------
 // TypeBox parameter schema — every `description` doubles as LLM-facing prompt

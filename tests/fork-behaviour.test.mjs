@@ -13,13 +13,14 @@ import path from "node:path";
 import test, { beforeEach } from "node:test";
 import { createExtensionHarness, loadModule } from "./helpers.mjs";
 
-const reducer = await loadModule("state/state-reducer.ts");
-const selectors = await loadModule("state/selectors.ts");
-const store = await loadModule("state/store.ts");
-const replay = await loadModule("state/replay.ts");
-const config = await loadModule("config.ts");
-const normalize = await loadModule("tool/normalize-params.ts");
-const overlayMod = await loadModule("todo-overlay.ts");
+const reducer = await loadModule("core/state/state-reducer.ts");
+const selectors = await loadModule("core/state/selectors.ts");
+const store = await loadModule("pi/session/store.ts");
+const replay = await loadModule("pi/session/replay.ts");
+const config = await loadModule("pi/config.ts");
+const normalize = await loadModule("pi/tool/normalize-params.ts");
+const overlayLayout = await loadModule("pi/tui/overlay-layout.ts");
+const overlayMod = await loadModule("pi/tui/todo-overlay.ts");
 const extMod = await loadModule("index.ts");
 const initExtension = extMod.default;
 
@@ -91,7 +92,7 @@ test("getMaxWidgetLines floors floats and rejects non-finite or <3 values", () =
 		assert.equal(config.getMaxWidgetLines(), 4);
 
 		// Ensure float config never leaks fractional counts into selectOverlayLayout.
-		const layout = selectors.selectOverlayLayout(
+		const layout = overlayLayout.selectOverlayLayout(
 			stateWith([{}, {}, {}, {}, {}]),
 			config.getMaxWidgetLines() - 1,
 		);

@@ -1,13 +1,11 @@
-import type { Task, TaskAction, TaskDetails, TaskState } from "../state/state.ts";
+import type { Task, TaskState } from "../state/state.ts";
 import type { Op } from "../state/state-reducer.ts";
 import { deriveBlocks } from "../state/task-graph.ts";
-import type { TaskMutationParams } from "../state/task-input.ts";
 import { formatActiveForm, formatTaskRefs, sanitizeTerminalText } from "./sanitize.ts";
 
 /**
  * Format a single task as a `[status] #id subject [(activeForm)] [⛓ #dep,…]`
- * line. Used by the `list` content branch only — the overlay and `/todos`
- * formatting paths use `view/format.ts` for richer presentations.
+ * line in the `list` tool response.
  */
 function formatListLine(t: Task): string {
 	const refs = formatTaskRefs(t.blockedBy);
@@ -75,28 +73,4 @@ export function formatContent(op: Op, state: TaskState): string {
 		case "error":
 			return `Error: ${op.message}`;
 	}
-}
-
-/**
- * Build the LLM-facing tool envelope after the store has committed the
- * reducer's new state. `details` is the persistence + replay snapshot —
- * `state/replay.ts` consumes this exact shape on session lifecycle events.
- *
- * Mirrors `packages/rpiv-ask-user-question/tool/response-envelope.ts:13-47`.
- */
-export function buildToolResult(
-	action: TaskAction,
-	params: TaskMutationParams,
-	state: TaskState,
-	op: Op,
-): { content: Array<{ type: "text"; text: string }>; details: TaskDetails } {
-	const text = formatContent(op, state);
-	const details: TaskDetails = {
-		action,
-		params: params as Record<string, unknown>,
-		tasks: state.tasks,
-		nextId: state.nextId,
-		...(op.kind === "error" ? { error: op.message } : {}),
-	};
-	return { content: [{ type: "text", text }], details };
 }

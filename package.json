@@ -32,28 +32,12 @@
     "typecheck": "node scripts/typecheck.mjs"
   },
   "files": [
-    "ask-user-question-timeout.ts",
-    "config.ts",
     "index.ts",
-    "todo.ts",
-    "todo-overlay.ts",
+    "core/",
+    "pi/",
     "patches/*.patch",
     "scripts/apply-questionnaire-patches.mjs",
     "CHANGELOG.md",
-    "LICENSE",
-    "state/labels.ts",
-    "state/invariants.ts",
-    "state/replay.ts",
-    "state/selectors.ts",
-    "state/state-reducer.ts",
-    "state/state.ts",
-    "state/store.ts",
-    "state/task-graph.ts",
-    "state/task-input.ts",
-    "tool/normalize-params.ts",
-    "tool/response-envelope.ts",
-    "tool/sanitize.ts",
-    "tool/types.ts",
-    "view/format.ts"
+    "LICENSE"
   ]
 }

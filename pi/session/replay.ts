@@ -1,12 +1,23 @@
 import {
 	freshEmptyState,
-	STATE_ENTRY_TYPE,
 	TOOL_NAME,
 	type Task,
-	type TaskDetails,
+	type TaskAction,
 	type TaskState,
 	type TaskStatus,
-} from "./state.ts";
+} from "../../core/state/state.ts";
+
+/** Custom session-entry key. Keep it stable so existing Pi branches replay. */
+export const STATE_ENTRY_TYPE = "pi-cc-todo-state";
+
+/** Snapshot stored in Pi custom entries and tool result details. */
+export interface TaskDetails {
+	action: TaskAction;
+	params: Record<string, unknown>;
+	tasks: Task[];
+	nextId: number;
+	error?: string;
+}
 
 const TASK_STATUSES: ReadonlySet<unknown> = new Set<TaskStatus>(["pending", "in_progress", "completed", "deleted"]);
 
@@ -49,9 +60,7 @@ function stateOf(details: TaskDetails): TaskState {
  * Walk the current branch in chronological order and return the last persisted
  * snapshot (last-write-wins). Two sources carry the same `TaskDetails` shape:
  *
- * - `custom` entries of type `"pi-cc-todo-state"` (mirrors `STATE_ENTRY_TYPE` in
- *   `tool/types.ts` — a literal here, like `"todo"`, so `state/` keeps no value
- *   import of the Pi-aware tool layer). Written by `todo.ts` for EVERY
+ * - `custom` entries of type `"pi-cc-todo-state"`. Written for EVERY
  *   state-changing call, including calls made through another tool
  *   (`ctx.executeTool`, e.g. codemode) that never land as a `toolResult`.
  * - `toolResult` messages with `toolName === "todo"` — the `details` envelope.
@@ -62,7 +71,7 @@ function stateOf(details: TaskDetails): TaskState {
  * (sessions written before entries existed) replay from `toolResult` snapshots.
  * When neither exists, returns `EMPTY_STATE`.
  *
- * Pure of module state — `index.ts` writes the returned snapshot into the
+ * Pure of module state — the Pi adapter writes the returned snapshot into the
  * store after this returns. The function explicitly does NOT touch the store
  * cell.
  */

@@ -1,10 +1,11 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { formatStatusLabel } from "../state/labels.ts";
-import { selectTaskSubjectById } from "../state/selectors.ts";
-import type { Task, TaskAction, TaskDetails, TaskState, TaskStatus } from "../state/state.ts";
-import { formatActiveForm, formatTaskRefs, sanitizeTerminalText } from "../tool/sanitize.ts";
-import type { TaskMutationParams } from "../tool/types.ts";
+import { selectTaskSubjectById } from "../../core/state/selectors.ts";
+import type { Task, TaskAction, TaskState, TaskStatus } from "../../core/state/state.ts";
+import type { TaskMutationParams } from "../../core/state/task-input.ts";
+import { formatActiveForm, formatTaskRefs, sanitizeTerminalText } from "../../core/tool/sanitize.ts";
+import type { TaskDetails } from "../session/replay.ts";
+import { formatStatusLabel } from "./labels.ts";
 
 export { formatStatusLabel };
 
@@ -98,7 +99,7 @@ export function formatCommandTaskLine(t: Task, glyph: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Tool render hooks — wrapped so `todo.ts` becomes a thin call-site.
+// Tool render hooks.
 // ---------------------------------------------------------------------------
 
 /**

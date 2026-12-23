@@ -125,8 +125,8 @@ function taskChanged(before: Task, after: Task): boolean {
 }
 
 /**
- * Pure reducer: (state, action, params) → (state, op). The response envelope (`tool/response-envelope.ts`) owns
- * formatting, the store (`state/store.ts`) owns commit.
+ * Pure reducer: (state, action, params) → (state, op). The caller owns
+ * persistence and formats the result separately.
  *
  * Validation is in-line: structural guards (`subject required`, `id required`,
  * `at least one mutable field`) plus state-aware checks (transition legality,

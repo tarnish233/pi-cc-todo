@@ -15,7 +15,7 @@ const jiti = await makeJiti();
 const { registerAskUserQuestionTool } = await jiti.import(path.join(ask, "ask-user-question.ts"));
 const { renderAskResult } = await jiti.import(path.join(ask, "view", "transcript.ts"));
 const { askUserCollapsedLines, askUserExpandedBody } = await jiti.import(path.join(npmRoot, "pi-cc-extensions", "extensions", "renderer", "tool", "ask-user-question.ts"));
-const { registerAskUserQuestionTimeoutConfig } = await loadModule("ask-user-question-timeout.ts");
+const { registerAskUserQuestionTimeoutConfig } = await loadModule("pi/ask-user-question-timeout.ts");
 
 const BLOCKED = "rpiv:ask-user:blocked";
 const ANSWER = "rpiv:ask-user:answer";

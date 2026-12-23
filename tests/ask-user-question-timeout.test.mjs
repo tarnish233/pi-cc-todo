@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createExtensionHarness, loadModule, withTodoConfig } from "./helpers.mjs";
 
-const config = await loadModule("config.ts");
-const { ASK_USER_QUESTION_TIMEOUT_CONFIG } = await loadModule("ask-user-question-timeout.ts");
+const config = await loadModule("pi/config.ts");
+const { ASK_USER_QUESTION_TIMEOUT_CONFIG } = await loadModule("pi/ask-user-question-timeout.ts");
 const { default: initTodo } = await loadModule("index.ts");
 
 test("todo supplies timeout settings on demand without registering the questionnaire tool", (t) => {

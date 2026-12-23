@@ -7,9 +7,12 @@ and a `/todos` command. Forked from
 
 This repository also maintains [opencode-todo](opencode-todo/README.md), the
 OpenCode V2 plugin. Both adapters use the task model, reducer, dependency checks,
-and tool results in `state/` and `tool/`. The Pi package installs from the root;
-the OpenCode plugin installs from `opencode-todo/` in a checkout or from a
-standalone package staged by `npm run build:opencode`.
+and tool result text in [`core/`](core/). The Pi package installs from the root
+via `index.ts`: [`pi/adapter.ts`](pi/adapter.ts) connects Pi's tools and session
+lifecycle to the core, and [`pi/tui/`](pi/tui/) handles display and commands.
+Each host keeps its own session storage. The OpenCode plugin installs from
+`opencode-todo/` in a checkout or from a standalone package staged by
+`npm run build:opencode`.
 
 ## What the fork changes
 

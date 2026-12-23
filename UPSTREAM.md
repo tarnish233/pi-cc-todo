@@ -12,21 +12,19 @@ merge rather than an archaeology exercise.
 
 | File | Delta |
 | --- | --- |
-| `index.ts` | i18n registration block deleted; `trySid()` helper extracted; per-session `retirementPending` + `retireCompleted()` + `agent_settled` / idle `session_start` / `session_tree` sync added; render-mask reset calls removed |
-| `config.ts` | Rewritten. Inlines the config loader (with 500ms TTL cache + invalid-JSON warning dedup) and guidance validator, drops `@juicesharp/rpiv-config`, floors float `maxWidgetLines`, adds `clearCompletedOnNewBatch` / `keepCompleted`, config path moves to `pi-cc-todo` |
-| `todo.ts` | `DEFAULT_PROMPT_GUIDELINES` and `DEFAULT_PROMPT_SNIPPET` rewritten for restraint + automatic retirement; imports `state/labels.ts` and `state/state.ts` |
-| `todo-overlay.ts` | Imports `state/labels.ts`; `WIDGET_KEY` → `pi-cc-todo`; render-layer `completedTaskIdsPendingHide` / `hiddenCompletedTaskIds` mask removed (pure projection of `TaskState`) |
-| `state/state.ts` | Owns zero-dependency persistence constants (`TOOL_NAME`, `STATE_ENTRY_TYPE` → `pi-cc-todo-state`), domain types, and `freshEmptyState()` |
-| `state/state-reducer.ts` | Adds pure `retireCompletedTasks(state, keepCompleted)` helper; imports domain types from `state/state.ts` |
-| `state/selectors.ts` | Adds `selectIsBatchCompleted(state)`; drops unused `ACTIVE_STATUSES` |
-| `state/replay.ts` | Imports `STATE_ENTRY_TYPE` / `TOOL_NAME` / `freshEmptyState` from `state/state.ts` |
-| `state/store.ts` | Uses `freshEmptyState` and domain types from `state/state.ts` |
-| `state/labels.ts` | New. Replaces `state/i18n-bridge.ts` with an English `t()` passthrough + `STATUS_LABELS` lookup |
-| `state/invariants.ts`, `state/task-graph.ts` | Domain type import path → `state/state.ts` |
-| `tool/types.ts` | Re-exports domain types and `TOOL_NAME` / `STATE_ENTRY_TYPE` from `state/state.ts` |
-| `tool/sanitize.ts`, `tool/response-envelope.ts`, `view/format.ts` | Shared `formatTaskRefs` / `formatActiveForm` helpers in `tool/sanitize.ts` |
+| `pi/adapter.ts` | i18n registration block deleted; `trySid()` helper extracted; per-session `retirementPending` + `retireCompleted()` + `agent_settled` / idle `session_start` / `session_tree` sync added; render-mask reset calls removed |
+| `pi/config.ts` | Rewritten. Inlines the config loader (with 500ms TTL cache + invalid-JSON warning dedup) and guidance validator, drops `@juicesharp/rpiv-config`, floors float `maxWidgetLines`, adds `clearCompletedOnNewBatch` / `keepCompleted`, config path moves to `pi-cc-todo` |
+| `pi/tool/register.ts` | `DEFAULT_PROMPT_GUIDELINES` and `DEFAULT_PROMPT_SNIPPET` rewritten for restraint + automatic retirement |
+| `pi/tui/todo-overlay.ts` | Uses local English labels; `WIDGET_KEY` → `pi-cc-todo`; render-layer `completedTaskIdsPendingHide` / `hiddenCompletedTaskIds` mask removed (pure projection of `TaskState`) |
+| `core/state/state.ts` | Owns the shared `TOOL_NAME`, domain types, and `freshEmptyState()` |
+| `core/state/state-reducer.ts` | Adds pure `retireCompletedTasks(state, keepCompleted)` helper |
+| `core/state/selectors.ts` | Adds `selectIsBatchCompleted(state)`; Pi widget layout lives in `pi/tui/overlay-layout.ts` |
+| `pi/session/replay.ts` | Owns the `pi-cc-todo-state` persistence key and Pi's tool result snapshot type |
+| `pi/session/store.ts` | Uses the shared `freshEmptyState` and domain types |
+| `pi/tui/labels.ts` | Replaces `state/i18n-bridge.ts` with an English `t()` passthrough + `STATUS_LABELS` lookup |
+| `core/tool/format-content.ts`, `pi/tool/response-envelope.ts`, `pi/tui/format.ts` | Shared tool result text is formatted separately from Pi's result envelope; both text and Pi UI use helpers in `core/tool/sanitize.ts` |
 
-`tool/normalize-params.ts` is upstream verbatim and load-bearing: it undoes
+`pi/tool/normalize-params.ts` is upstream verbatim and load-bearing: it undoes
 double-encoded `tasks[]` from vLLM/LiteLLM-served GLM/Qwen-class tool-call
 parsers. Do not drop it when syncing.
 

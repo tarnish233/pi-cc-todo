@@ -2,9 +2,9 @@ import { Plugin } from "@opencode/plugin";
 import { pluginID, TodoRpc, type VisibleTask } from "./rpc.ts";
 import { description, inputSchema, type TodoInput } from "./tool.ts";
 import { selectIsBatchCompleted } from "./shared/state/selectors.ts";
-import { freshEmptyState, type TaskState } from "./shared/state/state.ts";
+import { freshEmptyState, TOOL_NAME, type TaskState } from "./shared/state/state.ts";
 import { applyTaskMutation, changesState, retireCompletedTasks } from "./shared/state/state-reducer.ts";
-import { formatContent } from "./shared/tool/response-envelope.ts";
+import { formatContent } from "./shared/tool/format-content.ts";
 import { sanitizeTerminalText } from "./shared/tool/sanitize.ts";
 
 const snapshotKey = "opencodeTodo";
@@ -125,7 +125,7 @@ export default Plugin.define({
         }
         if (message.type !== "assistant") continue;
         for (const part of message.content) {
-          if (part.type !== "tool" || part.name !== "todo" || part.state.status !== "completed") continue;
+          if (part.type !== "tool" || part.name !== TOOL_NAME || part.state.status !== "completed") continue;
           const candidate = transcriptSnapshot(part.state.metadata);
           if (candidate && (!latest || latest.revision < candidate.revision)) latest = candidate;
         }
@@ -135,7 +135,7 @@ export default Plugin.define({
 
     await ctx.tool.transform((editor) => {
       editor.add({
-        name: "todo",
+        name: TOOL_NAME,
         description,
         input: inputSchema,
         options: { codemode: false, permission: "todowrite" },
@@ -170,7 +170,7 @@ export default Plugin.define({
           });
         },
       });
-      if (editor.get("todo")) editor.remove("todowrite");
+      if (editor.get(TOOL_NAME)) editor.remove("todowrite");
     });
   },
 });
