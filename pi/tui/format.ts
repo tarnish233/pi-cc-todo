@@ -5,13 +5,26 @@ import type { Task, TaskAction, TaskState, TaskStatus } from "../../core/state/s
 import type { TaskMutationParams } from "../../core/state/task-input.ts";
 import { formatActiveForm, formatTaskRefs, sanitizeTerminalText } from "../../core/tool/sanitize.ts";
 import type { TaskDetails } from "../session/replay.ts";
-import { formatStatusLabel } from "./labels.ts";
-
-export { formatStatusLabel };
 
 // ---------------------------------------------------------------------------
-// Status presentation tables — the single source of truth for glyph/color.
+// Status presentation tables — the single source of truth for glyph/color/label.
 // ---------------------------------------------------------------------------
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+	pending: "pending",
+	in_progress: "in progress",
+	completed: "completed",
+	deleted: "deleted",
+};
+
+/** Single point of formatting for status words in overlay, `/todos`, and tool cards. */
+export function formatStatusLabel(status: TaskStatus): string {
+	return STATUS_LABELS[status];
+}
+
+function isKnownStatus(value: unknown): value is TaskStatus {
+	return typeof value === "string" && Object.hasOwn(STATUS_LABELS, value);
+}
 
 export const STATUS_GLYPH: Record<TaskStatus, string> = {
 	pending: "○",
@@ -104,29 +117,37 @@ export function formatCommandTaskLine(t: Task, glyph: string): string {
 
 /**
  * `renderCall` body. Receives the call's args, the theme, and the live
- * `TaskState` (resolved by the caller via `getRenderState()`). The args may
- * still be streaming or may fail validation, so `action` can be absent.
+ * `TaskState`. Args may still be streaming or malformed, so every field is
+ * checked at runtime before formatting.
  */
 export function renderTodoCall(
-	args: TaskMutationParams & { action?: TaskAction },
+	args: (TaskMutationParams & { action?: TaskAction }) | undefined,
 	theme: Theme,
 	state: TaskState,
 ): Text {
 	let text = theme.fg("toolTitle", theme.bold("todo "));
-	if (args.action) text += theme.fg("muted", ACTION_GLYPH[args.action] ?? args.action);
+	if (!args || typeof args !== "object") return new Text(text, 0, 0);
 
-	if (args.action === "create" && args.subject) {
+	const action = typeof args.action === "string" ? args.action : undefined;
+	if (action) {
+		const glyph = Object.hasOwn(ACTION_GLYPH, action) ? ACTION_GLYPH[action as TaskAction] : sanitizeTerminalText(action);
+		text += theme.fg("muted", glyph);
+	}
+
+	if (action === "create" && typeof args.subject === "string" && args.subject) {
 		text += ` ${theme.fg("dim", sanitizeTerminalText(args.subject))}`;
-	} else if (args.action === "create" && Array.isArray(args.tasks)) {
+	} else if (action === "create" && Array.isArray(args.tasks)) {
 		text += ` ${theme.fg("dim", `${args.tasks.length} tasks`)}`;
 	} else if (
-		(args.action === "update" || args.action === "get" || args.action === "delete") &&
-		args.id !== undefined
+		(action === "update" || action === "get" || action === "delete") &&
+		typeof args.id === "number" &&
+		Number.isFinite(args.id)
 	) {
 		const subject = selectTaskSubjectById(state, args.id);
 		text += ` ${theme.fg("accent", subject ? sanitizeTerminalText(subject) : `#${args.id}`)}`;
-	} else if (args.action === "list" && args.status) {
-		text += ` ${theme.fg("muted", formatStatusLabel(args.status))}`;
+	} else if (action === "list" && typeof args.status === "string" && args.status) {
+		const label = isKnownStatus(args.status) ? formatStatusLabel(args.status) : sanitizeTerminalText(args.status);
+		text += ` ${theme.fg("muted", label)}`;
 	}
 	return new Text(text, 0, 0);
 }
@@ -156,24 +177,32 @@ type ToolResultView = { content?: Array<{ type: string; text?: string }>; detail
 function failureReason(result: ToolResultView, isError: boolean): string | undefined {
 	const reducerError = (result.details as TaskDetails | undefined)?.error;
 	if (!isError && !reducerError) return undefined;
-	const message = reducerError ?? result.content?.find((c) => c.type === "text")?.text ?? "";
+	const message =
+		typeof reducerError === "string"
+			? reducerError
+			: result.content?.find((c) => c.type === "text")?.text ?? "";
 	return sanitizeTerminalText(message.split("\n")[0]);
 }
 
 /** Status the result card echoes: the task the call created, updated or deleted. */
 function echoedStatus(details: TaskDetails | undefined): TaskStatus | undefined {
-	if (!details) return undefined;
-	const params = details.params as TaskMutationParams;
+	if (!details || !Array.isArray(details.tasks)) return undefined;
+	const params = (details.params && typeof details.params === "object" ? details.params : {}) as TaskMutationParams;
+	let candidate: unknown;
 	switch (details.action) {
 		case "create":
-			return details.tasks.at(-1)?.status;
+			candidate = details.tasks.at(-1)?.status;
+			break;
 		case "update":
-			return params.status ?? details.tasks.find((t) => t.id === params.id)?.status;
+			candidate = params.status ?? details.tasks.find((t) => t.id === params.id)?.status;
+			break;
 		case "delete":
-			return details.tasks.find((t) => t.id === params.id)?.status;
+			candidate = details.tasks.find((t) => t.id === params.id)?.status;
+			break;
 		case "list":
 		case "get":
 		case "clear":
 			return undefined;
 	}
+	return isKnownStatus(candidate) ? candidate : undefined;
 }

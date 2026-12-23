@@ -1,4 +1,5 @@
 import { type Static, type TUnsafe, Type } from "typebox";
+import { TASK_ACTIONS, TASK_STATUSES } from "../../core/state/state.ts";
 
 /**
  * A `{ type: "string", enum }` schema, the form Google's API and other providers accept where
@@ -16,20 +17,22 @@ export const TOOL_LABEL = "Todo";
 
 // ---------------------------------------------------------------------------
 // TypeBox parameter schema — every `description` doubles as LLM-facing prompt
-// copy. Field order and wording are pinned by registration tests.
+// copy.
 // ---------------------------------------------------------------------------
+
+const TaskIdSchema = Type.Integer();
 
 const CreateTaskInputSchema = Type.Object({
 	subject: Type.String(),
 	description: Type.Optional(Type.String()),
 	activeForm: Type.Optional(Type.String()),
-	blockedBy: Type.Optional(Type.Array(Type.Number(), { description: "Existing ids only (not same-batch items)." })),
+	blockedBy: Type.Optional(Type.Array(TaskIdSchema, { description: "Existing ids only (not same-batch items)." })),
 	owner: Type.Optional(Type.String()),
 	metadata: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
 });
 
 export const TodoParamsSchema = Type.Object({
-	action: StringEnum(["create", "update", "list", "get", "delete", "clear"] as const, {
+	action: StringEnum(TASK_ACTIONS, {
 		description: "Required in every call.",
 	}),
 	subject: Type.Optional(Type.String({ description: "Short imperative title (single create)." })),
@@ -38,18 +41,18 @@ export const TodoParamsSchema = Type.Object({
 		Type.String({ description: "Present-continuous label while in_progress (e.g. 'running tests')." }),
 	),
 	status: Type.Optional(
-		StringEnum(["pending", "in_progress", "completed", "deleted"] as const, {
+		StringEnum(TASK_STATUSES, {
 			description: "Status (update: pending→in_progress→completed, or deleted) or list filter.",
 		}),
 	),
-	blockedBy: Type.Optional(Type.Array(Type.Number(), { description: "Prerequisite ids (create)." })),
-	addBlockedBy: Type.Optional(Type.Array(Type.Number(), { description: "Add prerequisite ids (update)." })),
-	removeBlockedBy: Type.Optional(Type.Array(Type.Number(), { description: "Remove prerequisite ids (update)." })),
+	blockedBy: Type.Optional(Type.Array(TaskIdSchema, { description: "Prerequisite ids (create)." })),
+	addBlockedBy: Type.Optional(Type.Array(TaskIdSchema, { description: "Add prerequisite ids (update)." })),
+	removeBlockedBy: Type.Optional(Type.Array(TaskIdSchema, { description: "Remove prerequisite ids (update)." })),
 	owner: Type.Optional(Type.String({ description: "Owner." })),
 	metadata: Type.Optional(
 		Type.Record(Type.String(), Type.Unknown(), { description: "Metadata (null deletes key on update)." }),
 	),
-	id: Type.Optional(Type.Number({ description: "Task id (update/get/delete)." })),
+	id: Type.Optional(Type.Integer({ description: "Task id (update/get/delete)." })),
 	includeDeleted: Type.Optional(Type.Boolean({ description: "Include deleted in list." })),
 	tasks: Type.Optional(
 		Type.Array(CreateTaskInputSchema, {

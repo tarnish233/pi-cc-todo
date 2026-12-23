@@ -1,2 +1,0 @@
-# Unified diff context prefixes are significant, including on empty lines.
-patches/*.patch text eol=lf -whitespace

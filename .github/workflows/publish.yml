@@ -6,7 +6,7 @@ on:
       tag:
         description: "Tag to publish, for example v0.1.0"
         required: true
-        default: "v0.3.1"
+        default: "v0.4.0"
 
 jobs:
   check:
@@ -55,6 +55,17 @@ jobs:
 
       - run: npm test
       - run: npm run typecheck
+
+      - name: Verify staged OpenCode package
+        run: |
+          set -euo pipefail
+          staged="$(npm run --silent build:opencode)"
+          trap 'rm -rf "$staged"' EXIT
+          pack_out="$(npm pack --dry-run "$staged" 2>&1)"
+          echo "$pack_out"
+          echo "$pack_out" | grep -q 'shared/state/state-reducer.ts'
+          echo "$pack_out" | grep -q 'gui/plugin.toml'
+          ! echo "$pack_out" | grep -q 'tests/'
 
   publish:
     needs: check

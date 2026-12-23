@@ -104,8 +104,8 @@ module.exports = plugin.defineWindow((ctx) => {
         while (entry.dirty && entries.get(entry.key) === entry) {
           entry.dirty = false;
           let response;
-          // A cold project can accept RPC requests before its plugins activate.
-          for (const delay of [0, 0.2, 0.6]) {
+          // A cold project can accept RPC requests before its plugins activate (~4.2 s window).
+          for (const delay of [0, 0.15, 0.35, 0.7, 1.2, 1.8]) {
             if (delay) await task.wait(delay);
             if (entries.get(entry.key) !== entry) return;
             response = await Server.RpcAsync(RPC, "get", { sessionID: entry.sessionId }, {
@@ -132,15 +132,30 @@ module.exports = plugin.defineWindow((ctx) => {
     });
   }
 
+  function touchEntry(key, entry) {
+    entries.delete(key);
+    entries.set(key, entry);
+    return entry;
+  }
+
+  function evictOldestIdle() {
+    for (const [candidateKey, candidate] of entries) {
+      if (candidate !== openEntry) {
+        entries.delete(candidateKey);
+        return;
+      }
+    }
+  }
+
   function entryFor(server, sessionId, directory) {
     const key = JSON.stringify([server, sessionId, directory]);
     const existing = entries.get(key);
-    if (existing) return existing;
+    if (existing) return touchEntry(key, existing);
     const entry = {
       key, server, sessionId, directory, tasks: [], version: 0, dirty: false, loading: false,
       fills: new Map(), animating: false,
     };
-    if (entries.size >= 24) entries.delete(entries.keys().next().value);
+    if (entries.size >= 24) evictOldestIdle();
     entries.set(key, entry);
     return entry;
   }
@@ -151,7 +166,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const target = normalizeServerKey(route?.sessionId === sessionId ? route.server : Servers.Current());
     const key = JSON.stringify([target, sessionId, directory]);
     const existing = entries.get(key);
-    if (existing) return existing;
+    if (existing) return touchEntry(key, existing);
     const entry = entryFor(target, sessionId, directory);
     task.defer(() => refresh(entry));
     return entry;
@@ -203,8 +218,9 @@ module.exports = plugin.defineWindow((ctx) => {
   });
   // Desktop scopes remote plugins to their origin and local plugins to the active server.
   Server.OnEvent(`rpc.${RPC}.updated`).Connect((event) => {
+    const eventServer = normalizeServerKey(event.serverId);
     for (const entry of entries.values()) {
-      if (entry.server === event.serverId && entry.sessionId === event.data?.sessionID) refresh(entry);
+      if (entry.server === eventServer && entry.sessionId === event.data?.sessionID) refresh(entry);
     }
   });
 });

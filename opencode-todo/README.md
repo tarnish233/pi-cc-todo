@@ -17,7 +17,7 @@
 opencode plugin add @tarnish233/opencode-todo
 ```
 
-从源码安装时，在 OpenCode 的 `plugins` 中引用本仓库的 `opencode-todo/` 目录，或让 `~/.config/opencode/plugins/opencode-todo` 指向它。插件目录内的 `shared/` 通过相对软链接加载仓库根目录的 `core/state/` 和 `core/tool/`，因此源码安装需要完整检出并保留这些软链接。
+从源码安装时，在 OpenCode 的 `plugins` 中引用本仓库的 `opencode-todo/` 目录，或让 `~/.config/opencode/plugins/opencode-todo` 指向它。插件目录内的 `shared` 通过相对软链接指向仓库根目录的 `core/`，因此源码安装需要完整检出并保留该软链接。
 
 远程部署或发布时，在仓库根目录生成自带共享源码的独立包目录：
 

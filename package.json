@@ -1,6 +1,6 @@
 {
   "name": "pi-cc-todo",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Persistent todo overlay for Pi with strict task validation, batched creation, dependency checking, and automatic retirement of finished work.",
   "keywords": [
     "pi-package",
@@ -26,17 +26,13 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "test:questionnaire": "node --test tests/questionnaire-integration.mjs",
     "build:opencode": "node scripts/stage-opencode.mjs",
-    "patch:questionnaire": "node scripts/apply-questionnaire-patches.mjs",
     "typecheck": "node scripts/typecheck.mjs"
   },
   "files": [
     "index.ts",
     "core/",
     "pi/",
-    "patches/*.patch",
-    "scripts/apply-questionnaire-patches.mjs",
     "CHANGELOG.md",
     "LICENSE"
   ]

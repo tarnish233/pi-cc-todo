@@ -15,7 +15,6 @@ import { createExtensionHarness, loadModule } from "./helpers.mjs";
 
 const reducer = await loadModule("core/state/state-reducer.ts");
 const selectors = await loadModule("core/state/selectors.ts");
-const store = await loadModule("pi/session/store.ts");
 const replay = await loadModule("pi/session/replay.ts");
 const config = await loadModule("pi/config.ts");
 const normalize = await loadModule("pi/tool/normalize-params.ts");
@@ -25,7 +24,6 @@ const extMod = await loadModule("index.ts");
 const initExtension = extMod.default;
 
 beforeEach(() => {
-	store.__resetState();
 	config.invalidateConfigCache();
 });
 
@@ -311,8 +309,9 @@ test("unfinished multi-turn batch keeps full Todos (2/4) progress across runs", 
 		// Run 3 begins: NOW the finished batch retires into tombstones and hides the widget.
 		await h.emit("agent_start");
 		assert.equal(h.renderOverlay(), undefined);
+		const listed = await h.callTodo({ action: "list", includeDeleted: true });
 		assert.deepEqual(
-			store.getState("fg-session").tasks.map((t) => t.status),
+			listed.details.tasks.map((t) => t.status),
 			["deleted", "deleted", "deleted", "deleted"],
 		);
 	} finally {
@@ -421,13 +420,13 @@ test("session_tree and idle reload resync retirementPending to the active branch
 
 		// A background child session does not hijack the foreground overlay.
 		await h.emit("session_start", { reason: "startup" }, { sid: "child-session" });
-		assert.equal(store.getActiveRenderSession(), "fg-session");
+		assert.ok(h.renderOverlay()[0].includes("Todos (1/2)"));
 
 		// Shutting down the foreground releases ownership so `/reload` or `pi -c`
 		// resume onto an already-finished branch claims the overlay and arms
 		// retirement at idle for the next `agent_start`.
 		await h.emit("session_shutdown");
-		assert.equal(store.getActiveRenderSession(), "");
+		assert.equal(h.renderOverlay(), undefined);
 
 		const resumed = createExtensionHarness({ sessionId: "resumed-session", idle: true });
 		resumed.branch.push({
@@ -446,7 +445,8 @@ test("session_tree and idle reload resync retirementPending to the active branch
 
 		await resumed.emit("agent_start");
 		assert.equal(resumed.renderOverlay(), undefined);
-		assert.equal(store.getState("resumed-session").tasks[0].status, "deleted");
+		const afterRetire = await resumed.callTodo({ action: "get", id: 1 });
+		assert.equal(afterRetire.details.tasks[0].status, "deleted");
 	} finally {
 		restore();
 	}

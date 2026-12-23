@@ -1,4 +1,3 @@
-import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -56,23 +55,6 @@ export async function loadModule(name) {
 	return jiti.import(path.join(extensionDir, name));
 }
 
-/** Give a test its own XDG todo config; writing does not bypass the production cache. */
-export function withTodoConfig(t, config = {}) {
-	const xdg = fs.mkdtempSync(path.join(testTemp, "config-"));
-	const directory = path.join(xdg, "pi-cc-todo");
-	fs.mkdirSync(directory);
-	const previous = process.env.XDG_CONFIG_HOME;
-	process.env.XDG_CONFIG_HOME = xdg;
-	t.after(() => {
-		if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
-		else process.env.XDG_CONFIG_HOME = previous;
-		fs.rmSync(xdg, { recursive: true, force: true });
-	});
-	const write = (values) => fs.writeFileSync(path.join(directory, "config.json"), JSON.stringify(values));
-	write(config);
-	return write;
-}
-
 /** Minimal plain-text theme stand-in so overlay output is easy to assert on. */
 export const plainTheme = {
 	fg: (_color, text) => text,
@@ -92,7 +74,6 @@ export function createExtensionHarness({ sessionId = "fg-session", idle = true }
 	const branch = [];
 	const notifications = [];
 	const widgets = new Map();
-	const bus = new EventEmitter();
 	let currentSessionId = sessionId;
 	let isIdleState = idle;
 	let toolsExpanded = false;
@@ -132,15 +113,6 @@ export function createExtensionHarness({ sessionId = "fg-session", idle = true }
 	});
 
 	const pi = {
-		events: {
-			on(channel, handler) {
-				bus.on(channel, handler);
-				return () => bus.off(channel, handler);
-			},
-			emit(channel, payload) {
-				bus.emit(channel, payload);
-			},
-		},
 		on(event, handler) {
 			if (!handlers.has(event)) handlers.set(event, []);
 			handlers.get(event).push(handler);

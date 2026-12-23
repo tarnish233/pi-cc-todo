@@ -1,51 +1,42 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
-import { selectTasksByStatus, selectTodoCounts, selectVisibleTasks } from "../../core/state/selectors.ts";
+import { selectTasksByStatus } from "../../core/state/selectors.ts";
 import type { TaskState } from "../../core/state/state.ts";
 import { COLLAPSE_KEY_OFF, resolveCollapseKey } from "../config.ts";
-import { formatCommandTaskLine } from "./format.ts";
-import { formatStatusLabel, t } from "./labels.ts";
+import { formatCommandTaskLine, formatStatusLabel } from "./format.ts";
 import type { TodoOverlay } from "./todo-overlay.ts";
-
-const ERR_REQUIRES_INTERACTIVE = "/todos requires interactive mode";
-const MSG_NO_TODOS = "No todos yet. Ask the agent to add some!";
-const SECTION_PENDING = "── Pending ──";
-const SECTION_IN_PROGRESS = "── In Progress ──";
-const SECTION_COMPLETED = "── Completed ──";
 
 export function registerTodosCommand(pi: ExtensionAPI, readState: (ctx: ExtensionContext) => TaskState): void {
 	pi.registerCommand("todos", {
 		description: "Show all todos on the current branch, grouped by status",
 		handler: async (_args, ctx) => {
 			if (!ctx.hasUI) {
-				ctx.ui.notify(t("command.requires_interactive", ERR_REQUIRES_INTERACTIVE), "error");
+				ctx.ui.notify("/todos requires interactive mode", "error");
 				return;
 			}
-			const state = readState(ctx);
-			const visible = selectVisibleTasks(state);
-			if (visible.length === 0) {
-				ctx.ui.notify(t("command.no_todos", MSG_NO_TODOS), "info");
+			const groups = selectTasksByStatus(readState(ctx));
+			const total = groups.pending.length + groups.inProgress.length + groups.completed.length;
+			if (total === 0) {
+				ctx.ui.notify("No todos yet. Ask the agent to add some!", "info");
 				return;
 			}
-			const groups = selectTasksByStatus(state);
-			const counts = selectTodoCounts(state);
 
 			const header: string[] = [];
-			if (counts.completed > 0) header.push(`${counts.completed}/${counts.total} ${formatStatusLabel("completed")}`);
-			if (counts.inProgress > 0) header.push(`${counts.inProgress} ${formatStatusLabel("in_progress")}`);
-			if (counts.pending > 0) header.push(`${counts.pending} ${formatStatusLabel("pending")}`);
+			if (groups.completed.length > 0) header.push(`${groups.completed.length}/${total} ${formatStatusLabel("completed")}`);
+			if (groups.inProgress.length > 0) header.push(`${groups.inProgress.length} ${formatStatusLabel("in_progress")}`);
+			if (groups.pending.length > 0) header.push(`${groups.pending.length} ${formatStatusLabel("pending")}`);
 
 			const lines: string[] = [header.join(" · ")];
 			if (groups.pending.length > 0) {
-				lines.push(t("command.section.pending", SECTION_PENDING));
+				lines.push("── Pending ──");
 				for (const task of groups.pending) lines.push(formatCommandTaskLine(task, "○"));
 			}
 			if (groups.inProgress.length > 0) {
-				lines.push(t("command.section.in_progress", SECTION_IN_PROGRESS));
+				lines.push("── In Progress ──");
 				for (const task of groups.inProgress) lines.push(formatCommandTaskLine(task, "◐"));
 			}
 			if (groups.completed.length > 0) {
-				lines.push(t("command.section.completed", SECTION_COMPLETED));
+				lines.push("── Completed ──");
 				for (const task of groups.completed) lines.push(formatCommandTaskLine(task, "✓"));
 			}
 

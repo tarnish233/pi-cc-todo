@@ -1,10 +1,11 @@
 import {
+	cloneTaskState,
 	freshEmptyState,
+	isTaskState,
 	TOOL_NAME,
 	type Task,
 	type TaskAction,
 	type TaskState,
-	type TaskStatus,
 } from "../../core/state/state.ts";
 
 /** Custom session-entry key. Keep it stable so existing Pi branches replay. */
@@ -19,41 +20,13 @@ export interface TaskDetails {
 	error?: string;
 }
 
-const TASK_STATUSES: ReadonlySet<unknown> = new Set<TaskStatus>(["pending", "in_progress", "completed", "deleted"]);
-
-const optional = (value: unknown, valid: (v: unknown) => boolean): boolean => value === undefined || valid(value);
-const isString = (v: unknown): boolean => typeof v === "string";
-
-function isTask(value: unknown): value is Task {
-	if (!value || typeof value !== "object") return false;
-	const t = value as Record<string, unknown>;
-	return (
-		Number.isSafeInteger(t.id) &&
-		typeof t.subject === "string" &&
-		TASK_STATUSES.has(t.status) &&
-		optional(t.description, isString) &&
-		optional(t.activeForm, isString) &&
-		optional(t.owner, isString) &&
-		optional(t.blockedBy, (v) => Array.isArray(v) && v.every((id) => Number.isSafeInteger(id))) &&
-		optional(t.metadata, (v) => typeof v === "object" && v !== null)
-	);
-}
-
 /**
- * Discriminator for `details` envelopes that match the persisted `TaskDetails`
- * shape, down to every task. Defensive — a snapshot from an older or corrupt
- * session (e.g. a `tasks[]` another extension truncated with a marker string)
- * is skipped whole, so replay keeps the last valid one.
+ * Discriminator for persisted `TaskDetails` snapshots using the shared strict
+ * `isTaskState` validator. Corrupt snapshots are skipped whole so replay keeps
+ * the last valid one.
  */
 export function isTaskDetails(value: unknown): value is TaskDetails {
-	if (!value || typeof value !== "object") return false;
-	const v = value as Record<string, unknown>;
-	return Array.isArray(v.tasks) && v.tasks.every(isTask) && Number.isSafeInteger(v.nextId);
-}
-
-/** Fresh `TaskState` from a persisted snapshot — copies each task so replay never aliases branch data. */
-function stateOf(details: TaskDetails): TaskState {
-	return { tasks: details.tasks.map((t) => ({ ...t })), nextId: details.nextId };
+	return isTaskState(value);
 }
 
 /**
@@ -68,12 +41,8 @@ function stateOf(details: TaskDetails): TaskState {
  * Once the branch carries any state entry, state entries are authoritative:
  * they are appended at commit time for every change, so a `toolResult`
  * snapshot can only repeat or predate them. Branches with no state entry
- * (sessions written before entries existed) replay from `toolResult` snapshots.
- * When neither exists, returns `EMPTY_STATE`.
- *
- * Pure of module state — the Pi adapter writes the returned snapshot into the
- * store after this returns. The function explicitly does NOT touch the store
- * cell.
+ * (sessions written before entries existed) replay from non-error `toolResult`
+ * snapshots. When neither exists, returns a fresh empty state.
  */
 export function replayFromBranch(ctx: { sessionManager: { getBranch(): Iterable<unknown> } }): TaskState {
 	let fromEntries: TaskState | undefined;
@@ -86,14 +55,14 @@ export function replayFromBranch(ctx: { sessionManager: { getBranch(): Iterable<
 			message?: { role?: string; toolName?: string; details?: unknown };
 		};
 		if (e.type === "custom") {
-			if (e.customType === STATE_ENTRY_TYPE && isTaskDetails(e.data)) fromEntries = stateOf(e.data);
+			if (e.customType === STATE_ENTRY_TYPE && isTaskDetails(e.data)) fromEntries = cloneTaskState(e.data);
 			continue;
 		}
 		if (e.type !== "message") continue;
 		const msg = e.message;
 		if (msg?.role !== "toolResult" || msg.toolName !== TOOL_NAME) continue;
-		if (!isTaskDetails(msg.details)) continue;
-		fromToolResults = stateOf(msg.details);
+		if (!isTaskDetails(msg.details) || msg.details.error !== undefined) continue;
+		fromToolResults = cloneTaskState(msg.details);
 	}
 	return fromEntries ?? fromToolResults ?? freshEmptyState();
 }

@@ -5,9 +5,7 @@ import { detectCycle } from "./task-graph.ts";
 
 /**
  * Reducer outcome. Closed tagged union — adding a new action requires extending
- * this union AND the response-envelope's `formatContent` switch (compiler-
- * enforced exhaustive). Mirrors the `Effect` pattern in
- * `packages/rpiv-ask-user-question/state/state-reducer.ts:14-30`.
+ * this union AND `formatContent` (compiler-enforced exhaustive).
  *
  * `error` carries the message in-band so callers can pattern-match on
  * `op.kind === "error"` without a side-channel boolean.
@@ -18,7 +16,7 @@ export type Op =
 	| { kind: "delete"; id: number; subject: string }
 	| { kind: "list"; statusFilter?: TaskStatus; includeDeleted: boolean }
 	| { kind: "get"; task: Task }
-	| { kind: "clear"; count: number }
+	| { kind: "clear"; count: number; changed: boolean }
 	| { kind: "error"; message: string };
 
 export interface ApplyResult {
@@ -28,17 +26,16 @@ export interface ApplyResult {
 
 /**
  * True when `op` changed the task state — the calls whose post-commit snapshot
- * must be persisted for replay. Reads (`list`/`get`), failures, and a no-effect
- * `update` leave state untouched. Exhaustive over `Op` (compiler-enforced), so a
- * new action must decide here whether it persists.
+ * must be persisted for replay. Reads (`list`/`get`), failures, and no-effect
+ * updates/clears leave state untouched. Exhaustive over `Op`.
  */
 export function changesState(op: Op): boolean {
 	switch (op.kind) {
 		case "create":
 		case "delete":
-		case "clear":
 			return true;
 		case "update":
+		case "clear":
 			return op.changed;
 		case "list":
 		case "get":
@@ -59,6 +56,19 @@ function asCreateItem(value: unknown): TaskMutationParams | undefined {
 	return value as TaskMutationParams;
 }
 
+function mergeMetadata(
+	current: Record<string, unknown> | undefined,
+	patch: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+	if (patch === undefined) return current;
+	const merged: Record<string, unknown> = { ...(current ?? {}) };
+	for (const [k, v] of Object.entries(patch)) {
+		if (v === null || v === undefined) delete merged[k];
+		else merged[k] = v;
+	}
+	return Object.keys(merged).length ? merged : undefined;
+}
+
 function buildCreatedTask(id: number, spec: TaskMutationParams, subject: string): Task {
 	const newTask: Task = {
 		id,
@@ -67,9 +77,10 @@ function buildCreatedTask(id: number, spec: TaskMutationParams, subject: string)
 	};
 	if (spec.description) newTask.description = spec.description;
 	if (spec.activeForm) newTask.activeForm = spec.activeForm;
-	if (spec.blockedBy?.length) newTask.blockedBy = [...spec.blockedBy];
+	if (spec.blockedBy?.length) newTask.blockedBy = [...new Set(spec.blockedBy)];
 	if (spec.owner) newTask.owner = spec.owner;
-	if (spec.metadata) newTask.metadata = { ...spec.metadata };
+	const metadata = mergeMetadata(undefined, spec.metadata);
+	if (metadata) newTask.metadata = metadata;
 	return newTask;
 }
 
@@ -90,14 +101,39 @@ function validateCreateBlockedBy(
 	return undefined;
 }
 
+function stripDeletedDeps(tasks: readonly Task[], removedIds: ReadonlySet<number>): Task[] {
+	return tasks.map((t) => {
+		if (t.status === "deleted" || !t.blockedBy?.some((dep) => removedIds.has(dep))) return t;
+		const filtered = t.blockedBy.filter((dep) => !removedIds.has(dep));
+		if (filtered.length) return { ...t, blockedBy: filtered };
+		const next = { ...t };
+		delete next.blockedBy;
+		return next;
+	});
+}
+
 function sameNumberList(a: number[] | undefined, b: number[] | undefined): boolean {
 	const x = a ?? [];
 	const y = b ?? [];
 	return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
+function sameJsonValue(a: unknown, b: unknown): boolean {
+	if (Object.is(a, b)) return true;
+	if (typeof a !== typeof b || a === null || b === null || typeof a !== "object") return false;
+	if (Array.isArray(a) || Array.isArray(b)) {
+		return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJsonValue(v, b[i]));
+	}
+	const ra = a as Record<string, unknown>;
+	const rb = b as Record<string, unknown>;
+	const keysA = Object.keys(ra);
+	const keysB = Object.keys(rb);
+	if (keysA.length !== keysB.length) return false;
+	return keysA.every((k) => Object.hasOwn(rb, k) && sameJsonValue(ra[k], rb[k]));
+}
+
 function sameRecord(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): boolean {
-	return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+	return sameJsonValue(a ?? null, b ?? null);
 }
 
 /**
@@ -109,8 +145,7 @@ function sameRecord(a: Record<string, unknown> | undefined, b: Record<string, un
  * the same call in a loop.
  *
  * blockedBy is order-sensitive (the reducer preserves insertion order);
- * metadata round-trips through JSON persistence, so JSON-equality is the
- * operative notion of "changed".
+ * metadata uses structural JSON value equality (independent of key order).
  */
 function taskChanged(before: Task, after: Task): boolean {
 	return (
@@ -130,12 +165,18 @@ function taskChanged(before: Task, after: Task): boolean {
  *
  * Validation is in-line: structural guards (`subject required`, `id required`,
  * `at least one mutable field`) plus state-aware checks (transition legality,
- * dangling/deleted blockedBy, self-block, cycles). Decision: validation stays
- * in-reducer.
+ * dangling/deleted blockedBy, self-block, cycles).
  */
 export function applyTaskMutation(state: TaskState, action: TaskAction, params: TaskMutationParams): ApplyResult {
 	switch (action) {
 		case "create": {
+			if (params.status !== undefined) {
+				return errorResult(state, "status cannot be set on create; new tasks always start as pending");
+			}
+			if (params.addBlockedBy !== undefined || params.removeBlockedBy !== undefined) {
+				return errorResult(state, "use blockedBy on create, not addBlockedBy/removeBlockedBy");
+			}
+
 			const batch = params.tasks;
 
 			if (Array.isArray(batch) && params.subject !== undefined) {
@@ -158,7 +199,7 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 				for (let i = 0; i < batch.length; i++) {
 					const spec = asCreateItem(batch[i]);
 					const subject = spec?.subject;
-					if (!spec || !subject?.trim()) {
+					if (!spec || typeof subject !== "string" || !subject.trim()) {
 						return errorResult(state, `tasks[${i}]: subject required for create`);
 					}
 					items.push({ spec, subject });
@@ -175,7 +216,7 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 				};
 			}
 
-			if (!params.subject?.trim()) {
+			if (typeof params.subject !== "string" || !params.subject.trim()) {
 				return errorResult(state, "subject required for create");
 			}
 			const blockedError = validateCreateBlockedBy(state, params.blockedBy, new Set());
@@ -189,9 +230,15 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 
 		case "update": {
 			if (params.id === undefined) return errorResult(state, "id required for update");
+			if (params.blockedBy !== undefined) {
+				return errorResult(state, "use addBlockedBy or removeBlockedBy on update, not blockedBy");
+			}
 			const idx = state.tasks.findIndex((t) => t.id === params.id);
 			if (idx === -1) return errorResult(state, `#${params.id} not found`);
 			const current = state.tasks[idx];
+			if (current.status === "deleted") {
+				return errorResult(state, `#${current.id} is deleted and cannot be updated`);
+			}
 
 			const hasMutation =
 				params.subject !== undefined ||
@@ -208,7 +255,11 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 					"update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, or removeBlockedBy",
 				);
 
-			let newStatus = current.status;
+			if (params.subject !== undefined && (typeof params.subject !== "string" || !params.subject.trim())) {
+				return errorResult(state, "subject must be non-empty");
+			}
+
+			let newStatus: TaskStatus = current.status;
 			if (params.status !== undefined) {
 				if (!isTransitionValid(current.status, params.status)) {
 					return errorResult(state, `illegal transition ${current.status} → ${params.status}`);
@@ -234,36 +285,41 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 				}
 			}
 
-			let newMetadata = current.metadata;
-			if (params.metadata !== undefined) {
-				const merged: Record<string, unknown> = { ...(current.metadata ?? {}) };
-				for (const [k, v] of Object.entries(params.metadata)) {
-					if (v === null) delete merged[k];
-					else merged[k] = v;
-				}
-				newMetadata = Object.keys(merged).length ? merged : undefined;
-			}
+			const newMetadata = mergeMetadata(current.metadata, params.metadata);
 
 			const updated: Task = { ...current, status: newStatus };
 			if (params.subject !== undefined) updated.subject = params.subject;
-			if (params.description !== undefined) updated.description = params.description;
-			if (params.activeForm !== undefined) updated.activeForm = params.activeForm;
-			if (params.owner !== undefined) updated.owner = params.owner;
+			if (params.description !== undefined) {
+				if (params.description) updated.description = params.description;
+				else delete updated.description;
+			}
+			if (params.activeForm !== undefined) {
+				if (params.activeForm) updated.activeForm = params.activeForm;
+				else delete updated.activeForm;
+			}
+			if (params.owner !== undefined) {
+				if (params.owner) updated.owner = params.owner;
+				else delete updated.owner;
+			}
 			if (newBlockedBy.length) updated.blockedBy = newBlockedBy;
 			else delete updated.blockedBy;
 			if (newMetadata === undefined) delete updated.metadata;
 			else updated.metadata = newMetadata;
 
-			const newTasks = [...state.tasks];
+			let newTasks = [...state.tasks];
 			newTasks[idx] = updated;
+			if (newStatus === "deleted") {
+				newTasks = stripDeletedDeps(newTasks, new Set([updated.id]));
+			}
+			const changed = taskChanged(current, updated);
 			return {
-				state: { tasks: newTasks, nextId: state.nextId },
+				state: changed ? { tasks: newTasks, nextId: state.nextId } : state,
 				op: {
 					kind: "update",
 					id: updated.id,
 					fromStatus: current.status,
 					toStatus: newStatus,
-					changed: taskChanged(current, updated),
+					changed,
 				},
 			};
 		}
@@ -296,16 +352,17 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 			const newTasks = [...state.tasks];
 			newTasks[idx] = updated;
 			return {
-				state: { tasks: newTasks, nextId: state.nextId },
+				state: { tasks: stripDeletedDeps(newTasks, new Set([updated.id])), nextId: state.nextId },
 				op: { kind: "delete", id: updated.id, subject: updated.subject },
 			};
 		}
 
 		case "clear": {
 			const count = state.tasks.length;
+			const changed = count > 0 || state.nextId !== 1;
 			return {
-				state: { tasks: [], nextId: 1 },
-				op: { kind: "clear", count },
+				state: changed ? { tasks: [], nextId: 1 } : state,
+				op: { kind: "clear", count, changed },
 			};
 		}
 	}
@@ -322,8 +379,9 @@ export function retireCompletedTasks(state: TaskState, keepCompleted = 0): TaskS
 	if (completed.length <= keep) return state;
 
 	const retireIds = new Set(completed.slice(0, completed.length - keep).map((t) => t.id));
+	const tombstoned = state.tasks.map((t) => (retireIds.has(t.id) ? { ...t, status: "deleted" as const } : t));
 	return {
-		tasks: state.tasks.map((t) => (retireIds.has(t.id) ? { ...t, status: "deleted" } : t)),
+		tasks: stripDeletedDeps(tombstoned, retireIds),
 		nextId: state.nextId,
 	};
 }

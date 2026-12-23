@@ -57,7 +57,7 @@ and row budget — is upstream's design, kept intact.
 Install the tagged release from GitHub:
 
 ```sh
-pi install git:github.com/tarnish233/pi-cc-todo@v0.3.1
+pi install git:github.com/tarnish233/pi-cc-todo@v0.4.0
 ```
 
 For a local checkout, use `pi install ./pi-cc-todo` from its parent directory,
@@ -77,49 +77,15 @@ Read-only, at `$XDG_CONFIG_HOME/pi-cc-todo/config.json` or
 | `collapseKey` | `"ctrl+shift+t"` | Collapse/expand shortcut. `"off"` disables it. Rebind needs `/reload`. |
 | `clearCompletedOnNewBatch` | `true` | Retire tasks finished in a previous batch once new work starts. |
 | `keepCompleted` | `0` | How many recently completed tasks the sweep spares. |
-| `askUserQuestionTimeout` | `"5m"` | Skip an untouched terminal questionnaire after `"60s"`, `"5m"`, or `"10m"`. Set `"never"` to always wait. |
-| `askUserQuestionCountdownSeconds` | `30` | Show a countdown in the question footer for the final N seconds. A non-negative integer; `0` hides the countdown without disabling the timeout. |
 | `guidance` | — | Replaces the built-in prompt copy. Both fields are all-or-nothing. |
 
 ```json
 {
   "maxWidgetLines": 8,
   "clearCompletedOnNewBatch": true,
-  "keepCompleted": 1,
-  "askUserQuestionTimeout": "5m",
-  "askUserQuestionCountdownSeconds": 30
+  "keepCompleted": 1
 }
 ```
-
-### Question timeout
-
-The timeout needs the bundled patch for
-[`@juicesharp/rpiv-ask-user-question@2.16.0`](https://www.npmjs.com/package/@juicesharp/rpiv-ask-user-question).
-With that package already installed in Pi, apply the patch from this checkout:
-
-```sh
-npm run patch:questionnaire
-```
-
-The command also patches `pi-cc-extensions@1.0.26` if installed, so both the
-native and Claude Code-style transcript show **Timed out — no answer**. It only
-applies to these exact npm versions, is safe to rerun, and does not change Pi
-settings. Use `npm run patch:questionnaire -- --check` to check without changes,
-or `-- --reverse` to undo. Restart Pi after applying. If a package is reinstalled,
-reapply its patch; an upgraded npm version needs a matching patch. To replace an
-older revision of a local patch, undo it using the earlier checkout (or reinstall
-the pinned npm package), then apply the current patch.
-
-`pi-cc-todo` only supplies the setting, read for each new questionnaire. Each
-terminal questionnaire owns its timer: touching one does not disarm another.
-Once you interact with a questionnaire it waits for you to finish or cancel,
-so unfinished selections and notes are not discarded. By default the footer
-shows `Closes in 30s` during the final 30 seconds and updates once per second.
-If the countdown window exceeds the timeout, it is shown from the start. The
-hint disappears when you interact and is never shown for `"never"` or `0`.
-An untouched questionnaire times out with **no answer**; it never auto-selects
-or treats silence as consent. RPC, headless mode, tool approvals, and unpatched
-questionnaires are unchanged.
 
 ## Tool
 
@@ -136,8 +102,6 @@ written.
 ```sh
 PI_TYPESCRIPT_PATH=/path/to/typescript/lib/typescript.js npm run typecheck
 npm test
-# With both supported npm packages installed and patched:
-npm run test:questionnaire
 ```
 
 ## Licence

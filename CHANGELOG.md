@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 - 2026-12-23
+
+### Changed
+
+- **Shared core hardening (`core/`)**:
+  - Reject mutating `deleted` tombstones, blank `subject` updates, and cross-action parameter misuse (`blockedBy` on `update`, `addBlockedBy`/`removeBlockedBy`/`status` on `create`).
+  - Deduplicate `blockedBy` on `create`, normalize `metadata` consistently across `create`/`update` with order-independent equality, strip dangling deleted dependencies on `delete`/`retireCompletedTasks`, fix `detectCycle` when combined with `removeBlockedBy`, ignore deleted tasks in `deriveBlocks`, and skip persisting no-op `clear` on empty state.
+  - Consolidate `TASK_ACTIONS`, `TASK_STATUSES`, strict `isTaskState` snapshot validation, and deep `cloneTaskState` in `core/state/state.ts` for both Pi and OpenCode.
+- **Pi adapter & TUI (`pi/`)**:
+  - Persist session entries before committing in-memory state in `registerTodoTool`, avoiding store/log divergence on stale proxies or write errors.
+  - Replace the module-level session store singleton with an instance-scoped `createTodoStore()` so separate in-process sessions cannot interfere on shutdown.
+  - Prioritize `in_progress` tasks when truncating the overlay and report accurate overflow counts (`completed`, `in progress`, `pending`); harden `renderTodoCall`/`renderTodoResult` against streaming or malformed tool arguments.
+  - Inline single-use `response-envelope.ts`, drop the `t()` passthrough stub in `labels.ts`, and remove unused barrel re-exports.
+- **OpenCode adapter (`@tarnish233/opencode-todo` 0.1.3)**:
+  - Apply shared strict `isTaskState` validation on storage/fork snapshots, serialize and notify on `fork`, and filter blank/control-only `activeForm`.
+  - Fix Desktop GUI `rpc.opencode-todo.updated` filtering by normalizing `event.serverId`, switch the 24-entry cache to LRU while protecting `openEntry` from eviction, extend cold-start `rpc.unavailable` retry to ~4.2 s, and show `activeForm` and `blockedBy` in Desktop GUI and TUI.
+  - Preserve previously loaded TUI sidebar tasks across transient RPC errors and add cold-start retry.
+  - Collapse `opencode-todo/shared` to a single symlink, flatten `scripts/stage-opencode.mjs` with `plugin.toml` version verification, guard `opencode-todo/package.json` with `prepublishOnly`, and include OpenCode in `npm run typecheck` and CI.
+
+### Removed
+
+- Removed the Pi-only `ask-user-question` timeout configuration (`askUserQuestionTimeout`, `askUserQuestionCountdownSeconds`), bundled patches, patch script, and questionnaire tests so this repository stays focused strictly on Todo across Pi and OpenCode.
+
 ## 0.3.1 - 2026-12-21
 
 - Slim `todo` tool description, parameter schema descriptions, and default `promptGuidelines` (8 guidelines consolidated to 3) with automated budget guardrails, reducing permanent prompt footprint by ~49% while preserving proactive multi-step tracking and status invariants.

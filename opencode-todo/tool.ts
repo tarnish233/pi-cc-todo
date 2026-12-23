@@ -1,4 +1,4 @@
-import type { TaskAction } from "./shared/state/state.ts";
+import { TASK_ACTIONS, TASK_STATUSES, type TaskAction } from "./shared/state/state.ts";
 import type { TaskMutationParams } from "./shared/state/task-input.ts";
 
 const id = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
@@ -17,10 +17,10 @@ export const inputSchema = {
   required: ["action"],
   additionalProperties: false,
   properties: {
-    action: { type: "string", enum: ["create", "update", "list", "get", "delete", "clear"] },
+    action: { type: "string", enum: [...TASK_ACTIONS] },
     ...createFields,
     id,
-    status: { type: "string", enum: ["pending", "in_progress", "completed", "deleted"] },
+    status: { type: "string", enum: [...TASK_STATUSES] },
     addBlockedBy: ids,
     removeBlockedBy: ids,
     includeDeleted: { type: "boolean" },

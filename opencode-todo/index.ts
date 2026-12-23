@@ -1,8 +1,8 @@
 import { Plugin } from "@opencode/plugin";
 import { pluginID, TodoRpc, type VisibleTask } from "./rpc.ts";
 import { description, inputSchema, type TodoInput } from "./tool.ts";
-import { selectIsBatchCompleted } from "./shared/state/selectors.ts";
-import { freshEmptyState, TOOL_NAME, type TaskState } from "./shared/state/state.ts";
+import { selectIsBatchCompleted, selectVisibleTasks } from "./shared/state/selectors.ts";
+import { cloneTaskState, freshEmptyState, isTaskState, TOOL_NAME, type TaskState } from "./shared/state/state.ts";
 import { applyTaskMutation, changesState, retireCompletedTasks } from "./shared/state/state-reducer.ts";
 import { formatContent } from "./shared/tool/format-content.ts";
 import { sanitizeTerminalText } from "./shared/tool/sanitize.ts";
@@ -43,9 +43,16 @@ function snapshot(state: TaskState, revision: number): Snapshot {
 function readSnapshot(value: unknown): Snapshot | undefined {
   if (typeof value !== "object" || value === null) return;
   const candidate = value as Partial<Snapshot>;
-  if (candidate.version === 1 && Number.isSafeInteger(candidate.revision) &&
-      Number.isSafeInteger(candidate.nextId) && Array.isArray(candidate.tasks)) {
-    return candidate as Snapshot;
+  const revision = candidate.revision;
+  if (
+    candidate.version === 1 &&
+    typeof revision === "number" &&
+    Number.isSafeInteger(revision) &&
+    revision >= 0 &&
+    isTaskState(candidate)
+  ) {
+    const cloned = cloneTaskState(candidate);
+    return { version: 1, revision, nextId: cloned.nextId, tasks: cloned.tasks };
   }
 }
 
@@ -56,14 +63,15 @@ function transcriptSnapshot(metadata: Readonly<Record<string, unknown>> | undefi
 export default Plugin.define({
   id: pluginID,
   async setup(ctx) {
-    const keepCompleted = typeof ctx.options.keepCompleted === "number" &&
-      Number.isFinite(ctx.options.keepCompleted) ? Math.max(0, Math.floor(ctx.options.keepCompleted)) : 0;
-    const retire = ctx.options.clearCompletedOnNewBatch !== false;
+    const rawKeep = ctx.options?.keepCompleted;
+    const keepCompleted = typeof rawKeep === "number" && Number.isFinite(rawKeep) ? Math.max(0, Math.floor(rawKeep)) : 0;
+    const retire = ctx.options?.clearCompletedOnNewBatch !== false;
     const key = (sessionID: string) => `session/${sessionID}`;
 
     async function load(sessionID: string): Promise<StoredPlan> {
       const value = await ctx.storage.get(key(sessionID)) as StoredPlan | undefined;
-      return value && readSnapshot(value.snapshot) ? value : { snapshot: snapshot(freshEmptyState(), 0) };
+      const valid = value ? readSnapshot(value.snapshot) : undefined;
+      return valid ? { snapshot: valid, ...(value?.receipt ? { receipt: value.receipt } : {}) } : { snapshot: snapshot(freshEmptyState(), 0) };
     }
 
     async function save(sessionID: string, plan: StoredPlan) {
@@ -73,11 +81,16 @@ export default Plugin.define({
     }
 
     function visible(plan: Snapshot): VisibleTask[] {
-      return plan.tasks.flatMap(({ id, subject, status, activeForm, blockedBy }) => status === "deleted" ? [] : [{
-        id, subject: sanitizeTerminalText(subject), status,
-        ...(activeForm ? { activeForm: sanitizeTerminalText(activeForm) } : {}),
-        ...(blockedBy?.length ? { blockedBy } : {}),
-      }]);
+      return selectVisibleTasks(plan).map(({ id, subject, status, activeForm, blockedBy }) => {
+        const cleanActive = activeForm ? sanitizeTerminalText(activeForm).trim() : "";
+        return {
+          id,
+          subject: sanitizeTerminalText(subject),
+          status: status as VisibleTask["status"],
+          ...(cleanActive ? { activeForm: cleanActive } : {}),
+          ...(blockedBy?.length ? { blockedBy } : {}),
+        };
+      });
     }
 
     const rpc = await ctx.rpc.register(TodoRpc, {
@@ -130,7 +143,11 @@ export default Plugin.define({
           if (candidate && (!latest || latest.revision < candidate.revision)) latest = candidate;
         }
       }
-      if (latest) await save(sessionID, { snapshot: latest });
+      if (!latest) return;
+      await serial(sessionID, async () => {
+        await save(sessionID, { snapshot: latest });
+        await notify(sessionID);
+      });
     });
 
     await ctx.tool.transform((editor) => {

@@ -5,19 +5,40 @@ import { Plugin } from "@opencode/plugin/tui";
 import { createMemo, createResource, For, onCleanup, Show } from "solid-js";
 import { pluginID, TodoRpc, type VisibleTask } from "./rpc.ts";
 
-const markers = { pending: "[ ]", in_progress: "[•]", completed: "[✓]" };
+const markers: Record<VisibleTask["status"], string> = { pending: "[ ]", in_progress: "[•]", completed: "[✓]" };
+// Cold locations activate plugins asynchronously; retry rpc.unavailable over ~4.2 s.
+const COLD_START_DELAYS_MS = [0, 150, 350, 700, 1200, 1800];
+
+function classifyRpcError(error: unknown): { unavailable: boolean; notFound: boolean } {
+  const record = typeof error === "object" && error !== null ? (error as Record<string, unknown>) : undefined;
+  const data = typeof record?.data === "object" && record.data !== null ? (record.data as Record<string, unknown>) : undefined;
+  const type = record?.type ?? data?.type;
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return {
+    unavailable: type === "rpc.unavailable" || message.includes("rpc.unavailable"),
+    notFound: record?.status === 404 || data?.status === 404,
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function TodoItem(props: { theme: Plugin.Context["theme"]; todo: VisibleTask }) {
   const fg = () => props.todo.status === "in_progress"
     ? props.theme.text.feedback.warning.base
     : props.theme.text.muted;
+  const marker = () => markers[props.todo.status] ?? "[ ]";
+  const deps = () => props.todo.blockedBy?.length
+    ? ` ⛓ ${props.todo.blockedBy.map((id) => `#${id}`).join(", ")}`
+    : "";
 
   return (
     <box flexDirection="row" gap={0}>
-      <text flexShrink={0} fg={fg()}>{markers[props.todo.status]}{" "}</text>
+      <text flexShrink={0} fg={fg()}>{marker()}{" "}</text>
       <text flexGrow={1} wrapMode="word" fg={fg()}>
         #{props.todo.id}{" "}{props.todo.status === "in_progress" && props.todo.activeForm
-          ? props.todo.activeForm : props.todo.subject}
+          ? props.todo.activeForm : props.todo.subject}{deps()}
       </text>
     </box>
   );
@@ -31,16 +52,50 @@ export default Plugin.define({
     const [view, updateView] = context.storage.store("view", { initial: { open: true } });
 
     function Todos(props: { sessionID: string }) {
-      const [plan, { refetch }] = createResource(() => props.sessionID, async (sessionID) => {
-        const location = context.data.session.get(sessionID)?.location;
-        try {
-          const state = await api.get({ sessionID }, location ? {
-            location: { directory: location.directory, workspace: location.workspaceID },
-          } : undefined) as { tasks: VisibleTask[] };
-          return { sessionID, tasks: state.tasks };
-        } catch {
-          return { sessionID, tasks: [] };
+      let disposed = false;
+      let fetchGeneration = 0;
+      let lastKnown: { sessionID: string; tasks: VisibleTask[] } | undefined;
+      onCleanup(() => {
+        disposed = true;
+      });
+
+      const source = () => {
+        const location = context.data.session.get(props.sessionID)?.location;
+        return {
+          sessionID: props.sessionID,
+          directory: location?.directory,
+          workspace: location?.workspaceID,
+        };
+      };
+
+      const [plan, { refetch }] = createResource(source, async ({ sessionID, directory, workspace }) => {
+        const generation = ++fetchGeneration;
+        const options = directory || workspace
+          ? { location: { directory, workspace } }
+          : undefined;
+        for (let i = 0; i < COLD_START_DELAYS_MS.length; i++) {
+          const delay = COLD_START_DELAYS_MS[i];
+          if (delay > 0) await sleep(delay);
+          if (disposed || generation !== fetchGeneration) {
+            return lastKnown?.sessionID === sessionID ? lastKnown : { sessionID, tasks: [] };
+          }
+          try {
+            const state = await api.get({ sessionID }, options) as { tasks: VisibleTask[] };
+            const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+            lastKnown = { sessionID, tasks };
+            return lastKnown;
+          } catch (error) {
+            const { unavailable, notFound } = classifyRpcError(error);
+            if (unavailable && i + 1 < COLD_START_DELAYS_MS.length) continue;
+            if (notFound || unavailable) {
+              lastKnown = { sessionID, tasks: [] };
+              return lastKnown;
+            }
+            // Keep previously loaded tasks on transient fetch errors instead of clearing the sidebar.
+            return lastKnown?.sessionID === sessionID ? lastKnown : { sessionID, tasks: [] };
+          }
         }
+        return lastKnown?.sessionID === sessionID ? lastKnown : { sessionID, tasks: [] };
       });
 
       onCleanup(api.events.on("updated", (event) => {

@@ -16,13 +16,13 @@ merge rather than an archaeology exercise.
 | `pi/config.ts` | Rewritten. Inlines the config loader (with 500ms TTL cache + invalid-JSON warning dedup) and guidance validator, drops `@juicesharp/rpiv-config`, floors float `maxWidgetLines`, adds `clearCompletedOnNewBatch` / `keepCompleted`, config path moves to `pi-cc-todo` |
 | `pi/tool/register.ts` | `DEFAULT_PROMPT_GUIDELINES` and `DEFAULT_PROMPT_SNIPPET` rewritten for restraint + automatic retirement |
 | `pi/tui/todo-overlay.ts` | Uses local English labels; `WIDGET_KEY` → `pi-cc-todo`; render-layer `completedTaskIdsPendingHide` / `hiddenCompletedTaskIds` mask removed (pure projection of `TaskState`) |
-| `core/state/state.ts` | Owns the shared `TOOL_NAME`, domain types, and `freshEmptyState()` |
-| `core/state/state-reducer.ts` | Adds pure `retireCompletedTasks(state, keepCompleted)` helper |
+| `core/state/state.ts` | Owns the shared `TOOL_NAME`, domain types, `TASK_ACTIONS`/`TASK_STATUSES`, `freshEmptyState()`, and strict `isTaskState()`/`cloneTaskState()` snapshot helpers |
+| `core/state/state-reducer.ts` | Adds pure `retireCompletedTasks(state, keepCompleted)` helper and strips dangling deleted dependencies |
 | `core/state/selectors.ts` | Adds `selectIsBatchCompleted(state)`; Pi widget layout lives in `pi/tui/overlay-layout.ts` |
-| `pi/session/replay.ts` | Owns the `pi-cc-todo-state` persistence key and Pi's tool result snapshot type |
-| `pi/session/store.ts` | Uses the shared `freshEmptyState` and domain types |
-| `pi/tui/labels.ts` | Replaces `state/i18n-bridge.ts` with an English `t()` passthrough + `STATUS_LABELS` lookup |
-| `core/tool/format-content.ts`, `pi/tool/response-envelope.ts`, `pi/tui/format.ts` | Shared tool result text is formatted separately from Pi's result envelope; both text and Pi UI use helpers in `core/tool/sanitize.ts` |
+| `pi/session/replay.ts` | Owns the `pi-cc-todo-state` persistence key and delegates snapshot validation/cloning to `core/state/state.ts` |
+| `pi/session/store.ts` | Instance-scoped `createTodoStore()` factory (no module-level singleton) using the shared domain types |
+| `pi/tui/format.ts` | Owns English `STATUS_LABELS` / `formatStatusLabel()` (replacing `state/i18n-bridge.ts`) and hardened tool/overlay formatting |
+| `core/tool/format-content.ts`, `pi/tool/register.ts` | Shared tool result text is formatted separately from Pi's tool result envelope; both text and Pi UI use helpers in `core/tool/sanitize.ts` |
 
 `pi/tool/normalize-params.ts` is upstream verbatim and load-bearing: it undoes
 double-encoded `tasks[]` from vLLM/LiteLLM-served GLM/Qwen-class tool-call

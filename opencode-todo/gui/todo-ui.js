@@ -25,8 +25,12 @@ function progressLabel(tasks, i18n) {
   return i18n.T("todos.progress", { completed: i18n.Number(completed), total: i18n.Number(tasks.length) });
 }
 
+function statusStyle(status) {
+  return STATUS_STYLE[status] ?? STATUS_STYLE.pending;
+}
+
 function glyph(status) {
-  const { icon, iconColor } = STATUS_STYLE[status];
+  const { icon, iconColor } = statusStyle(status);
   return ui.icon(`opencode-todo:${icon}`, { size: GLYPH_SIZE, color: iconColor, shrink: false });
 }
 
@@ -36,10 +40,11 @@ function todoPill(tasks, i18n) {
   if (!current) return null;
 
   const more = active.length - 1;
+  const text = current.status === "in_progress" && current.activeForm ? current.activeForm : current.subject;
   return {
-    label: more > 0 ? `${current.subject}  +${i18n.Number(more)}` : current.subject,
+    label: more > 0 ? `${text}  +${i18n.Number(more)}` : text,
     title: progressLabel(tasks, i18n),
-    icon: STATUS_STYLE[current.status].icon,
+    icon: statusStyle(current.status).icon,
     tone: current.status === "in_progress" ? "warning" : undefined,
   };
 }
@@ -71,7 +76,9 @@ function completionDisc(from, elapsed) {
 }
 
 function taskTitle(item) {
-  return `#${item.id} ${item.subject}`;
+  const active = item.status === "in_progress" && item.activeForm ? ` (${item.activeForm})` : "";
+  const deps = item.blockedBy?.length ? ` ⛓ ${item.blockedBy.map((id) => `#${id}`).join(", ")}` : "";
+  return `#${item.id} ${item.subject}${active}${deps}`;
 }
 
 function rowWords(title, status, color, elapsed) {
@@ -80,7 +87,7 @@ function rowWords(title, status, color, elapsed) {
   }
   const words = ui.text(title, ROW_TEXT, { color, wrap: true, w: "full" });
   const strike = elapsed === undefined ? 0 : Math.min(1, elapsed / CLOSE_MS - 0.5);
-  if (strike <= 0) return words;
+  if (strike < 0.005) return words;
 
   // Clip the strike without changing the text's wrapping as the clip opens.
   return ui.box({ w: "full" }, [words, ui.box({
@@ -91,8 +98,9 @@ function rowWords(title, status, color, elapsed) {
 }
 
 function todoRow(item, i18n, dark, motion, now) {
-  const { textColor } = STATUS_STYLE[item.status];
+  const { textColor } = statusStyle(item.status);
   const title = taskTitle(item);
+  const a11yTitle = `#${item.id} ${item.subject}`;
   const stateLabel = i18n.T(`todos.status.${item.status}`);
   const deps = item.blockedBy?.length
     ? i18n.T("todos.blockedBy", { ids: item.blockedBy.map((id) => `#${id}`).join(", ") })
@@ -107,7 +115,7 @@ function todoRow(item, i18n, dark, motion, now) {
   return ui.row({
     key: `todo-${item.id}`, w: "full", px: 6, py: 4, gap: 8, radius: 6, align: "start",
     fill: item.status === "in_progress" ? (dark ? "#ffffff1a" : "surface-hover") : undefined,
-    role: "listitem", label: [title, stateLabel, deps].filter(Boolean).join(", "),
+    role: "listitem", label: [a11yTitle, stateLabel, deps].filter(Boolean).join(", "),
   }, [
     ui.box({ w: GLYPH_SIZE, h: LINE_HEIGHT, center: true, shrink: false }, [icon]),
     ui.box({ grow: 1, shrink: true, minW: 0 }, [rowWords(title, item.status, textColor, elapsed)]),

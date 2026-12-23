@@ -19,8 +19,6 @@
  *     upstream's "immediately after receiving new instructions" trigger, which
  *     made the model open a list for one-line tasks.
  *  4. English-only UI, no `@juicesharp/rpiv-config` / `rpiv-i18n` dependencies.
- *     `t(key, fallback)` survives in tui/labels.ts as a plain passthrough so
- *     the render call sites stay diffable against upstream.
  *
  * Config path, widget key, and session-entry type are namespaced to `pi-cc-todo`
  * so installing this fork alongside upstream does not cross-contaminate files or
@@ -31,20 +29,9 @@ import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding
 import { selectIsBatchCompleted, selectVisibleTasks } from "../core/state/selectors.ts";
 import { TOOL_NAME } from "../core/state/state.ts";
 import { retireCompletedTasks } from "../core/state/state-reducer.ts";
-import { registerAskUserQuestionTimeoutConfig } from "./ask-user-question-timeout.ts";
 import { getClearCompletedOnNewBatch, getKeepCompleted } from "./config.ts";
 import { replayFromBranch, STATE_ENTRY_TYPE } from "./session/replay.ts";
-import {
-	clearActiveRenderSession,
-	commitState,
-	evictSession,
-	getActiveRenderSession,
-	getRenderState,
-	getState,
-	replaceState,
-	setActiveRenderSession,
-	sid,
-} from "./session/store.ts";
+import { createTodoStore, sid } from "./session/store.ts";
 import { registerTodoTool } from "./tool/register.ts";
 import { registerCollapseShortcut, registerTodosCommand } from "./tui/commands.ts";
 import {
@@ -77,6 +64,7 @@ function formatError(e: unknown): string {
 }
 
 export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) {
+	const store = createTodoStore();
 	let todoOverlay: TodoOverlay | undefined;
 	const loadTodoOverlay = makeTodoOverlayLoader(importOverlay);
 	let uiCtx: ExtensionUIContext | undefined;
@@ -97,18 +85,18 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 	const retirementPending = new Set<string>();
 
 	const isPrimarySession = (id: string): boolean => {
-		const active = getActiveRenderSession();
+		const active = store.getActiveRenderSession();
 		return active === "" || id === active;
 	};
 
 	const syncIdleRetirement = (id: string, idle: boolean): void => {
-		if (idle && selectIsBatchCompleted(getState(id))) retirementPending.add(id);
+		if (idle && selectIsBatchCompleted(store.getState(id))) retirementPending.add(id);
 		else retirementPending.delete(id);
 	};
 
 	const retireCompleted = (id: string): boolean => {
 		if (!getClearCompletedOnNewBatch()) return false;
-		const state = getState(id);
+		const state = store.getState(id);
 		if (!selectIsBatchCompleted(state)) return false;
 		const next = retireCompletedTasks(state, getKeepCompleted());
 		if (next === state) return false;
@@ -126,25 +114,24 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 			if (!isStaleCtxError(e)) throw e;
 			return false;
 		}
-		commitState(id, next);
+		store.setState(id, next);
 		return true;
 	};
 
 	async function updateTodoOverlay(generation = lifecycleGeneration): Promise<void> {
-		const hasVisibleTasks = selectVisibleTasks(getRenderState()).length > 0;
+		const hasVisibleTasks = selectVisibleTasks(store.getRenderState()).length > 0;
 		if (!uiCtx || (!todoOverlay && !hasVisibleTasks)) return;
 
 		const { TodoOverlay } = await loadTodoOverlay();
 		if (generation !== lifecycleGeneration || !uiCtx) return;
 
-		todoOverlay ??= new TodoOverlay(getRenderState);
+		todoOverlay ??= new TodoOverlay(() => store.getRenderState());
 		todoOverlay.setUICtx(uiCtx);
 		todoOverlay.update();
 	}
 
-	registerTodoTool(pi);
-	registerTodosCommand(pi, (ctx) => getState(sid(ctx)));
-	registerAskUserQuestionTimeoutConfig(pi);
+	registerTodoTool(pi, store);
+	registerTodosCommand(pi, (ctx) => store.getState(sid(ctx)));
 	registerCollapseShortcut(pi, () => todoOverlay);
 
 	// Re-key a session's slot from its branch, then refresh the overlay only when
@@ -159,14 +146,17 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		try {
 			const id = sid(ctx);
 			const idle = typeof ctx.isIdle === "function" ? ctx.isIdle() : true;
-			replaceState(id, replayFromBranch(ctx));
+			store.setState(id, replayFromBranch(ctx));
 			if (resyncRetirement) syncIdleRetirement(id, idle);
-			isForeground = id === getActiveRenderSession();
+			isForeground = id === store.getActiveRenderSession();
 		} catch (e) {
 			if (!isStaleCtxError(e)) throw e;
 		}
 		if (isForeground) await updateTodoOverlay();
 	};
+
+	const prewarmTimer = setTimeout(() => void loadTodoOverlay().catch(() => undefined), PREWARM_DELAY_MS);
+	prewarmTimer.unref?.();
 
 	pi.on("session_start", async (_event, ctx) => {
 		let id: string;
@@ -175,7 +165,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 			id = sid(ctx);
 			idle = typeof ctx.isIdle === "function" ? ctx.isIdle() : true;
 			// Every session replays into its OWN data slot.
-			replaceState(id, replayFromBranch(ctx));
+			store.setState(id, replayFromBranch(ctx));
 		} catch (e) {
 			if (!isStaleCtxError(e)) throw e;
 			return;
@@ -185,8 +175,8 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		// its batch, and clear any stale flag on `/new`.
 		syncIdleRetirement(id, idle);
 		if (!ctx.hasUI) return;
-		if (getActiveRenderSession() === "") setActiveRenderSession(id);
-		if (id !== getActiveRenderSession()) return;
+		if (store.getActiveRenderSession() === "") store.setActiveRenderSession(id);
+		if (id !== store.getActiveRenderSession()) return;
 		const generation = ++lifecycleGeneration;
 		uiCtx = ctx.ui;
 		await updateTodoOverlay(generation);
@@ -202,17 +192,18 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 
 	pi.on("session_shutdown", async (_event, ctx) => {
 		const s = trySid(ctx) ?? "";
-		evictSession(s);
+		store.evictSession(s);
 		if (s === "") retirementPending.clear();
 		else retirementPending.delete(s);
-		if (s === "" || s === getActiveRenderSession()) {
+		if (s === "" || s === store.getActiveRenderSession()) {
+			clearTimeout(prewarmTimer);
 			lifecycleGeneration++;
 			uiCtx = undefined;
 			try {
 				todoOverlay?.dispose();
 			} finally {
 				todoOverlay = undefined;
-				clearActiveRenderSession();
+				store.clearActiveRenderSession();
 			}
 		}
 	});
@@ -229,9 +220,6 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		}
 	});
 
-	const prewarmTimer = setTimeout(() => void loadTodoOverlay().catch(() => undefined), PREWARM_DELAY_MS);
-	prewarmTimer.unref?.();
-
 	pi.on("agent_settled", async (_event, ctx) => {
 		const id = trySid(ctx);
 		if (id === undefined || !isPrimarySession(id)) return;
@@ -244,7 +232,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		const id = trySid(ctx);
 		if (id === undefined || !isPrimarySession(id)) return;
 		if (!retirementPending.delete(id)) return;
-		if (retireCompleted(id) && id === getActiveRenderSession()) {
+		if (retireCompleted(id) && id === store.getActiveRenderSession()) {
 			await updateTodoOverlay();
 		}
 	});

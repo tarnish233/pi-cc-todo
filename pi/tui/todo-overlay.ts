@@ -19,20 +19,13 @@ import { type TUI, truncateToWidth } from "@earendil-works/pi-tui";
 import { selectTodoCounts, selectVisibleTasks } from "../../core/state/selectors.ts";
 import type { TaskState } from "../../core/state/state.ts";
 import { COLLAPSE_KEY_OFF, getMaxWidgetLines, resolveCollapseKey } from "../config.ts";
-import { formatOverlayTaskLine } from "./format.ts";
-import { formatStatusLabel, t } from "./labels.ts";
+import { formatOverlayTaskLine, formatStatusLabel } from "./format.ts";
 import { selectOverlayLayout, selectShowTaskIds } from "./overlay-layout.ts";
 
 const WIDGET_KEY = "pi-cc-todo";
 
 /** Local row index of the heading inside the rendered widget. */
 const HEADING_ROW = 0;
-
-// English fallbacks for localized overlay chrome strings.
-const OVERLAY_HEADING = "Todos";
-const OVERLAY_MORE = "more";
-const OVERLAY_EXPAND_HINT = "{key} to expand";
-const OVERLAY_COLLAPSED = "collapsed";
 
 export class TodoOverlay {
 	private uiCtx: ExtensionUIContext | undefined;
@@ -131,22 +124,18 @@ export class TodoOverlay {
 
 		const headingColor = hasActive ? "accent" : "dim";
 		const headingIcon = hasActive ? "●" : "○";
-		const headingText = `${t("overlay.heading", OVERLAY_HEADING)} (${counts.completed}/${counts.total})`;
+		const headingText = `Todos (${counts.completed}/${counts.total})`;
 		const heading = truncate(`${theme.fg(headingColor, headingIcon)} ${theme.fg(headingColor, headingText)}`);
 
 		// Collapsed view: just the heading + a dim "└─" expand hint, then the
-		// trailing spacer. The hint splices the resolved key into the {key}
-		// placeholder (per-render, like the row budget); a config edit needs
-		// /reload to re-bind the actual shortcut. The "off" sentinel is reachable
-		// here mid-session (config edited after the shortcut was bound and the
-		// overlay collapsed) — render a static collapsed label instead of splicing
-		// the sentinel into the placeholder.
+		// trailing spacer. The hint splices the resolved key into the placeholder
+		// (per-render, like the row budget); a config edit needs /reload to re-bind
+		// the actual shortcut. The "off" sentinel is reachable here mid-session
+		// (config edited after the shortcut was bound and the overlay collapsed) —
+		// render a static collapsed label instead of splicing the sentinel.
 		if (this.collapsed) {
 			const key = resolveCollapseKey();
-			const hint =
-				key === COLLAPSE_KEY_OFF
-					? t("overlay.collapsed", OVERLAY_COLLAPSED)
-					: t("overlay.expandHint", OVERLAY_EXPAND_HINT).replace("{key}", key);
+			const hint = key === COLLAPSE_KEY_OFF ? "collapsed" : `${key} to expand`;
 			return this.withTrailingSpacer([heading, truncate(`${theme.fg("dim", "└─")} ${theme.fg("dim", hint)}`)]);
 		}
 
@@ -162,19 +151,19 @@ export class TodoOverlay {
 			lines.push(truncate(`${theme.fg("dim", "├─")} ${formatOverlayTaskLine(task, theme, showIds)}`));
 		}
 
-		if (layout.hiddenCompleted === 0 && layout.truncatedTail === 0) {
+		const totalHidden = layout.hiddenCompleted + layout.hiddenInProgress + layout.hiddenPending;
+		if (totalHidden === 0) {
 			const last = lines.length - 1;
 			lines[last] = lines[last].replace("├─", "└─");
 			return this.withTrailingSpacer(lines);
 		}
 
-		const totalHidden = layout.hiddenCompleted + layout.truncatedTail;
 		const overflowParts: string[] = [];
 		if (layout.hiddenCompleted > 0) overflowParts.push(`${layout.hiddenCompleted} ${formatStatusLabel("completed")}`);
-		if (layout.truncatedTail > 0) overflowParts.push(`${layout.truncatedTail} ${formatStatusLabel("pending")}`);
-		const more = t("overlay.more", OVERLAY_MORE);
+		if (layout.hiddenInProgress > 0) overflowParts.push(`${layout.hiddenInProgress} ${formatStatusLabel("in_progress")}`);
+		if (layout.hiddenPending > 0) overflowParts.push(`${layout.hiddenPending} ${formatStatusLabel("pending")}`);
 		const summary =
-			overflowParts.length > 0 ? `+${totalHidden} ${more} (${overflowParts.join(", ")})` : `+${totalHidden} ${more}`;
+			overflowParts.length > 0 ? `+${totalHidden} more (${overflowParts.join(", ")})` : `+${totalHidden} more`;
 		lines.push(truncate(`${theme.fg("dim", "└─")} ${theme.fg("dim", summary)}`));
 		return this.withTrailingSpacer(lines);
 	}

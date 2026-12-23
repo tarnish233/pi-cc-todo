@@ -23,14 +23,8 @@ export interface GuidanceFields {
 	promptGuidelines?: string[];
 }
 
-type AskUserQuestionTimeout = "never" | "60s" | "5m" | "10m";
-
 interface TodoConfig {
 	guidance?: GuidanceFields;
-	/** Time to wait for an untouched ask_user_question dialog. Defaults to "5m". */
-	askUserQuestionTimeout?: AskUserQuestionTimeout;
-	/** Final seconds in which to show the countdown. 0 hides it; defaults to 30. */
-	askUserQuestionCountdownSeconds?: number;
 	maxWidgetLines?: number;
 	/**
 	 * Key spec for the overlay collapse/expand shortcut, in the same format as
@@ -160,18 +154,6 @@ export function getMaxWidgetLines(): number {
 	if (lines === 0) return 0; // off
 	if (typeof lines !== "number" || !Number.isFinite(lines) || lines < 3) return DEFAULT_MAX_WIDGET_LINES;
 	return Math.floor(lines);
-}
-
-/** Resolve both timer settings from one config snapshot per new questionnaire. */
-export function resolveAskUserQuestionTiming(): { timeoutMs: number | undefined; countdownSeconds: number } {
-	const { askUserQuestionTimeout: timeout, askUserQuestionCountdownSeconds: countdown } = loadConfig();
-	const countdownSeconds = typeof countdown === "number" && Number.isSafeInteger(countdown) && countdown >= 0 ? countdown : 30;
-	switch (timeout) {
-		case "never": return { timeoutMs: undefined, countdownSeconds };
-		case "60s": return { timeoutMs: 60_000, countdownSeconds };
-		case "10m": return { timeoutMs: 600_000, countdownSeconds };
-		default: return { timeoutMs: 300_000, countdownSeconds };
-	}
 }
 
 /** Retire completed tasks when a new work batch starts. Defaults on. */

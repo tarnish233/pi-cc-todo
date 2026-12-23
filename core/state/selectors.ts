@@ -5,23 +5,22 @@ export function selectVisibleTasks(state: TaskState): readonly Task[] {
 	return state.tasks.filter((t) => t.status !== "deleted");
 }
 
-/**
- * Group visible tasks by status. Iteration order at the call site uses
- * (`completed`, `inProgress`, `pending`) to match the `/todos` header part
- * order pinned by `todo.command.test.ts`.
- */
+/** Group visible tasks by status. */
 export interface TasksByStatus {
 	pending: readonly Task[];
 	inProgress: readonly Task[];
 	completed: readonly Task[];
 }
 export function selectTasksByStatus(state: TaskState): TasksByStatus {
-	const visible = selectVisibleTasks(state);
-	return {
-		pending: visible.filter((t) => t.status === "pending"),
-		inProgress: visible.filter((t) => t.status === "in_progress"),
-		completed: visible.filter((t) => t.status === "completed"),
-	};
+	const pending: Task[] = [];
+	const inProgress: Task[] = [];
+	const completed: Task[] = [];
+	for (const task of state.tasks) {
+		if (task.status === "pending") pending.push(task);
+		else if (task.status === "in_progress") inProgress.push(task);
+		else if (task.status === "completed") completed.push(task);
+	}
+	return { pending, inProgress, completed };
 }
 
 /** Total counts for the overlay heading (`Todos (n/m)`) and `/todos` header. */
@@ -32,13 +31,15 @@ export interface TodoCounts {
 	completed: number;
 }
 export function selectTodoCounts(state: TaskState): TodoCounts {
-	const groups = selectTasksByStatus(state);
-	return {
-		total: groups.pending.length + groups.inProgress.length + groups.completed.length,
-		pending: groups.pending.length,
-		inProgress: groups.inProgress.length,
-		completed: groups.completed.length,
-	};
+	let pending = 0;
+	let inProgress = 0;
+	let completed = 0;
+	for (const task of state.tasks) {
+		if (task.status === "pending") pending++;
+		else if (task.status === "in_progress") inProgress++;
+		else if (task.status === "completed") completed++;
+	}
+	return { total: pending + inProgress + completed, pending, inProgress, completed };
 }
 
 /**
@@ -48,14 +49,6 @@ export function selectTodoCounts(state: TaskState): TodoCounts {
  */
 export function selectTaskSubjectById(state: TaskState, id: number): string | undefined {
 	return state.tasks.find((t) => t.id === id)?.subject;
-}
-
-/**
- * Helper: whether any visible task is `pending` or `in_progress`. The overlay
- * uses this to pick the heading icon (`accent`+`●` vs `dim`+`○`).
- */
-export function selectHasActive(state: TaskState): boolean {
-	return state.tasks.some((t) => t.status === "in_progress" || t.status === "pending");
 }
 
 /**

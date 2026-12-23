@@ -34,5 +34,7 @@ export function formatTaskRefs(ids: readonly number[] | undefined, separator = "
 
 /** Format a task's present-continuous `activeForm` as `(sanitized)` while `in_progress`. */
 export function formatActiveForm(task: Pick<Task, "status" | "activeForm">): string | undefined {
-	return task.status === "in_progress" && task.activeForm ? `(${sanitizeTerminalText(task.activeForm)})` : undefined;
+	if (task.status !== "in_progress" || !task.activeForm) return undefined;
+	const clean = sanitizeTerminalText(task.activeForm).trim();
+	return clean ? `(${clean})` : undefined;
 }

@@ -1,6 +1,6 @@
 {
   "name": "@tarnish233/opencode-todo",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Session tasks in OpenCode's native desktop and terminal interfaces",
   "type": "module",
   "license": "MIT",
@@ -19,5 +19,8 @@
     "./tui": "./tui.tsx",
     "./gui-experimental": "./gui/plugin.toml",
     "./rpc": "./rpc.ts"
+  },
+  "scripts": {
+    "prepublishOnly": "node -e \"console.error('Publish from the staged package produced by: npm run build:opencode'); process.exit(1)\""
   }
 }
