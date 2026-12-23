@@ -1,11 +1,11 @@
 import { Plugin } from "@opencode/plugin";
 import { pluginID, TodoRpc, type VisibleTask } from "./rpc.ts";
 import { description, inputSchema, type TodoInput } from "./tool.ts";
-import { selectIsBatchCompleted } from "../state/selectors.ts";
-import { freshEmptyState, type TaskState } from "../state/state.ts";
-import { applyTaskMutation, changesState, retireCompletedTasks } from "../state/state-reducer.ts";
-import { formatContent } from "../tool/response-envelope.ts";
-import { sanitizeTerminalText } from "../tool/sanitize.ts";
+import { selectIsBatchCompleted } from "./shared/state/selectors.ts";
+import { freshEmptyState, type TaskState } from "./shared/state/state.ts";
+import { applyTaskMutation, changesState, retireCompletedTasks } from "./shared/state/state-reducer.ts";
+import { formatContent } from "./shared/tool/response-envelope.ts";
+import { sanitizeTerminalText } from "./shared/tool/sanitize.ts";
 
 const snapshotKey = "opencodeTodo";
 

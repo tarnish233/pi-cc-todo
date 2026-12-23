@@ -1,5 +1,5 @@
-import type { TaskAction } from "../state/state.ts";
-import type { TaskMutationParams } from "../state/task-input.ts";
+import type { TaskAction } from "./shared/state/state.ts";
+import type { TaskMutationParams } from "./shared/state/task-input.ts";
 
 const id = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
 const ids = { type: "array", items: id } as const;

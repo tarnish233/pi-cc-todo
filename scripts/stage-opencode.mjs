@@ -15,8 +15,10 @@ try {
 	// the same TypeScript sources, without requiring a Pi install or a build tool.
 	const files = [
 		`${adapter}/index.ts`, `${adapter}/tool.ts`, `${adapter}/rpc.ts`, `${adapter}/tui.tsx`, `${adapter}/gui`,
-		"state/invariants.ts", "state/selectors.ts", "state/state-reducer.ts", "state/state.ts",
-		"state/task-graph.ts", "state/task-input.ts", "tool/response-envelope.ts", "tool/sanitize.ts",
+		...[
+			"state/invariants.ts", "state/selectors.ts", "state/state-reducer.ts", "state/state.ts",
+			"state/task-graph.ts", "state/task-input.ts", "tool/response-envelope.ts", "tool/sanitize.ts",
+		].map((file) => `${adapter}/shared/${file}`),
 	];
 	for (const file of files) {
 		const target = path.join(destination, file);

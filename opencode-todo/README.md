@@ -17,7 +17,7 @@
 opencode plugin add @tarnish233/opencode-todo
 ```
 
-从源码安装时，在 OpenCode 的 `plugins` 中引用本仓库的 `opencode-todo/` 目录，或让 `~/.config/opencode/plugins/opencode-todo` 指向它。服务端加载同仓库的 `state/` 和 `tool/`，因此源码安装需要完整检出。
+从源码安装时，在 OpenCode 的 `plugins` 中引用本仓库的 `opencode-todo/` 目录，或让 `~/.config/opencode/plugins/opencode-todo` 指向它。插件目录内的 `shared/` 通过相对软链接加载同仓库的 `state/` 和 `tool/`，因此源码安装需要完整检出并保留这些软链接。
 
 远程部署或发布时，在仓库根目录生成自带共享源码的独立包目录：
 
@@ -42,4 +42,4 @@ OPENCODE_TODO_PLUGIN="$package_dir" python3 opencode-todo/tests/integration.py
 
 测试在隔离的 OpenCode 服务上验证工具注册、并行写入、依赖校验、会话恢复、压缩、归档和原生工具回退。
 
-分叉从 OpenCode 可读的 Todo 快照恢复任务；压缩前的快照可能不在插件可读的会话上下文窗口内。桌面界面移植自 OpenCode 2.6.7，按 [MIT 许可证](LICENSE) 分发。
+分叉从 OpenCode 可读的 Todo 快照恢复任务；压缩前的快照可能不在插件可读的会话上下文窗口内。桌面和 TUI 的 Todo 界面移植自 OpenCode 2.6.7，按 [MIT 许可证](LICENSE) 分发。
