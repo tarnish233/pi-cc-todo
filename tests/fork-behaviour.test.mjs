@@ -520,6 +520,126 @@ test("session_tree and idle reload resync retirementPending to the active branch
 	}
 });
 
+const active = { subject: "private task", status: "in_progress" };
+const nextPrompt = () => ({ messages: [{ role: "user", content: "unrelated question" }] });
+
+async function nextRun(h, aborted = false) {
+	await h.emit("agent_settled", { aborted });
+	await h.emit("agent_start");
+	return h.emit("context", nextPrompt());
+}
+
+test("settlement reconciles active IDs once per change, without continuing or persisting a prompt", async () => {
+	const h = await setupExtension();
+	await h.emit("agent_start");
+	await h.callTodo({ action: "create", tasks: [active, active, { subject: "later" }] });
+	await h.emit("agent_start"); // low-level retry, not a settlement
+	assert.equal(await h.emit("context", nextPrompt()), undefined);
+	const before = structuredClone(h.branch);
+	assert.equal(await h.emit("agent_settled", { aborted: false }), undefined);
+	await h.emit("session_compact");
+	await h.emit("agent_start");
+	const prompt = nextPrompt();
+	const result = await h.emit("context", prompt);
+	assert.ok(result?.messages, "expected a one-shot status reminder");
+	const text = JSON.stringify(result.messages);
+	assert.match(text, /#1.*#2/);
+	assert.match(text, /status only/i);
+	assert.match(text, /do not (resume|continue)/i);
+	assert.doesNotMatch(text, /private task|#3/);
+	assert.deepEqual(prompt, nextPrompt());
+	assert.deepEqual(h.branch, before);
+	assert.equal(await h.emit("context", nextPrompt()), undefined);
+	await h.emit("session_compact");
+	await h.callTodo({ action: "list" });
+	await h.callTodo({ action: "update", id: 3, subject: "unrelated change" });
+	assert.equal(await nextRun(h), undefined);
+	await h.callTodo({ action: "update", id: 2, activeForm: "New phase" });
+	const changed = JSON.stringify(await nextRun(h));
+	assert.match(changed, /#2/);
+	assert.doesNotMatch(changed, /#1/);
+});
+
+test("reconciliation excludes unresolved dependencies and explicit waiting or blocked metadata", async () => {
+	const h = await setupExtension();
+	await h.emit("agent_start");
+	await h.callTodo({ action: "create", subject: "prerequisite" });
+	await h.callTodo({ action: "create", tasks: [
+		{ ...active, blockedBy: [1] }, { ...active, metadata: { waiting: "approval" } },
+		{ ...active, metadata: { blocked: true } }, { ...active, metadata: { status: "waiting" } }, active,
+	] });
+	const result = JSON.stringify(await nextRun(h));
+	assert.match(result, /#6/);
+	assert.doesNotMatch(result, /#[1-5]/);
+	await h.callTodo({ action: "update", id: 1, status: "completed" });
+	const unblocked = JSON.stringify(await nextRun(h));
+	assert.match(unblocked, /#2/);
+	assert.doesNotMatch(unblocked, /#6/);
+});
+
+test("aborted, untouched and failed runs do not nominate restored active tasks", async () => {
+	const h = await setupExtension();
+	await h.emit("agent_start");
+	await h.callTodo({ action: "create", ...active });
+	assert.equal(await nextRun(h, true), undefined);
+	assert.equal(await nextRun(h), undefined);
+	await h.callTodo({ action: "update", id: 77, status: "completed" });
+	assert.equal(await nextRun(h), undefined);
+	await h.callTodo({ action: "list" });
+	assert.match(JSON.stringify(await nextRun(h)), /#1/);
+});
+
+test("a nested todo call nominates the foreground session only, and identical new batches can be reminded", async () => {
+	const h = await setupExtension();
+	await h.emit("agent_start");
+	await h.tools.get("todo").execute("nested", { action: "create", ...active }, undefined, undefined, h.makeCtx());
+	await h.emit("agent_settled", { aborted: false });
+	const child = { sid: "child", hasUI: false };
+	await h.emit("agent_start", {}, child);
+	assert.equal(await h.emit("context", nextPrompt(), child), undefined);
+	await h.emit("agent_settled", { aborted: false }, child);
+	await h.emit("agent_start");
+	const message = { role: "user", content: [{ type: "text", text: "next" }] };
+	const result = await h.emit("context", { messages: [message] });
+	assert.match(result.messages[0].content.at(-1).text, /#1/);
+	assert.equal(message.content.length, 1);
+	await h.callTodo({ action: "clear" });
+	await h.callTodo({ action: "create", ...active });
+	assert.match(JSON.stringify(await nextRun(h)), /#1/);
+});
+
+test("recheck branch ancestry and newer state entries even without a tree notification", async () => {
+	for (const rewind of [true, false]) {
+		const h = await setupExtension();
+		await h.emit("agent_start");
+		await h.callTodo({ action: "create", ...active });
+		await h.emit("agent_settled", { aborted: false });
+		if (rewind) h.branch.pop();
+		else h.pi.appendEntry(replay.STATE_ENTRY_TYPE, h.branch[0].data);
+		await h.emit("agent_start");
+		assert.equal(await h.emit("context", nextPrompt()), undefined);
+	}
+});
+
+test("a pending reminder cannot cross a tree switch, reload, completion, disabled tool or reused ID", async () => {
+	for (const change of ["session_tree", "session_start", "complete", "disable", "replace"]) {
+		const h = await setupExtension();
+		await h.emit("agent_start");
+		await h.callTodo({ action: "create", ...active });
+		await h.emit("agent_settled", { aborted: false });
+		if (change === "replace") {
+			await h.callTodo({ action: "clear" });
+			await h.callTodo({ action: "create", ...active });
+		} else if (change === "complete") await h.callTodo({ action: "update", id: 1, status: "completed" });
+		else if (change === "disable") h.pi.getActiveTools = () => [];
+		else await h.emit(change);
+		await h.emit("agent_start");
+		assert.equal(await h.emit("context", nextPrompt()), undefined, change);
+		if (change === "disable") h.pi.getActiveTools = () => ["todo"];
+		assert.equal(await h.emit("context", nextPrompt()), undefined, change);
+	}
+});
+
 test("post-discovery nudge fires once after two non-todo tool turns and stays silent otherwise", async () => {
 	const h = await setupExtension();
 	const makeMessages = () => [

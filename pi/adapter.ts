@@ -32,6 +32,7 @@ import { TOOL_NAME } from "../core/state/state.ts";
 import { retireCompletedTasks } from "../core/state/state-reducer.ts";
 import { POST_DISCOVERY_NUDGE, POST_DISCOVERY_NUDGE_TOOL_TURNS } from "../core/tool/guidelines.ts";
 import { getClearCompletedOnNewBatch, getKeepCompleted } from "./config.ts";
+import { Reconciliation } from "./session/reconcile.ts";
 import { replayFromBranch, STATE_ENTRY_TYPE } from "./session/replay.ts";
 import { createTodoStore, sid } from "./session/store.ts";
 import { registerTodoTool } from "./tool/register.ts";
@@ -86,6 +87,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 	// Pi auto-retries and auto-compacts between `agent_end` and the real idle
 	// point, and `agent.continue()` emits `agent_start` again mid-run.
 	const retirementPending = new Set<string>();
+	const reconciliation = new Map<string, Reconciliation>();
 	const discoveryRuns = new Map<string, { toolTurns: number; sawTodo: boolean; nudged: boolean }>();
 
 	const isPrimarySession = (id: string): boolean => {
@@ -134,7 +136,9 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		todoOverlay.update();
 	}
 
-	registerTodoTool(pi, store);
+	registerTodoTool(pi, store, (id, before, after) => {
+		reconciliation.get(id)?.touch(before, after, discoveryRuns.has(id));
+	});
 	registerTodosCommand(pi, (ctx) => store.getState(sid(ctx)));
 	registerCollapseShortcut(pi, () => todoOverlay);
 
@@ -151,7 +155,10 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 			const id = sid(ctx);
 			const idle = typeof ctx.isIdle === "function" ? ctx.isIdle() : true;
 			store.setState(id, replayFromBranch(ctx));
-			if (resyncRetirement) syncIdleRetirement(id, idle);
+			if (resyncRetirement) {
+				reconciliation.delete(id);
+				syncIdleRetirement(id, idle);
+			}
 			isForeground = id === store.getActiveRenderSession();
 		} catch (e) {
 			if (!isStaleCtxError(e)) throw e;
@@ -177,6 +184,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		// A resumed or `/reload`ed session ends no run, so `agent_settled` will not
 		// fire at idle — arm retirement here if the restored branch already finished
 		// its batch, and clear any stale flag on `/new`.
+		reconciliation.delete(id);
 		syncIdleRetirement(id, idle);
 		if (!ctx.hasUI) return;
 		if (store.getActiveRenderSession() === "") store.setActiveRenderSession(id);
@@ -199,9 +207,11 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		store.evictSession(s);
 		if (s === "") {
 			retirementPending.clear();
+			reconciliation.clear();
 			discoveryRuns.clear();
 		} else {
 			retirementPending.delete(s);
+			reconciliation.delete(s);
 			discoveryRuns.delete(s);
 		}
 		if (s === "" || s === store.getActiveRenderSession()) {
@@ -245,6 +255,23 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		}
 	});
 
+	// Consume only on the next run's first request. Never persist this text or
+	// append it to a tool result, where it could look like new instructions.
+	pi.on("context", (event, ctx) => {
+		const id = trySid(ctx);
+		if (id === undefined || !discoveryRuns.has(id) || !isPrimarySession(id)) return;
+		const last = event.messages.at(-1);
+		const reminder = reconciliation.get(id)?.take(
+			store.getState(id), ctx.sessionManager,
+			() => last?.role === "user" && pi.getActiveTools().includes(TOOL_NAME),
+		);
+		if (!reminder || last?.role !== "user") return;
+		const content = typeof last.content === "string"
+			? `${last.content}\n\n${reminder}`
+			: [...last.content, { type: "text" as const, text: `\n\n${reminder}` }];
+		return { messages: [...event.messages.slice(0, -1), { ...last, content }] };
+	});
+
 	// After brief initial discovery (2 tool-using turns) with no todo list yet,
 	// attach a one-shot ephemeral reminder to the trailing toolResult so open-ended
 	// prompts can still commit concrete milestones without persisting transcript clutter.
@@ -267,7 +294,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		return { messages };
 	});
 
-	pi.on("agent_settled", async (_event, ctx) => {
+	pi.on("agent_settled", async (event, ctx) => {
 		const id = trySid(ctx);
 		if (id === undefined) return;
 		discoveryRuns.delete(id);
@@ -275,6 +302,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		// Arm retirement only when the ENTIRE batch is finished (`completed` with
 		// zero `pending` / `in_progress`), so multi-turn batches keep `Todos (2/4)`.
 		syncIdleRetirement(id, true);
+		reconciliation.get(id)?.settle(store.getState(id), event.aborted, ctx.sessionManager);
 	});
 
 	pi.on("agent_start", async (_event, ctx) => {
@@ -285,6 +313,8 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 				await updateTodoOverlay();
 			}
 		}
+		// Low-level retries restart discovery but belong to the same settlement.
+		if (isPrimarySession(id) && !reconciliation.has(id)) reconciliation.set(id, new Reconciliation());
 		discoveryRuns.set(id, { toolTurns: 0, sawTodo: false, nudged: false });
 	});
 }

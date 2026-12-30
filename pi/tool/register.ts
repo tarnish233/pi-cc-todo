@@ -61,7 +61,11 @@ function buildToolResult(
 	return { content: [{ type: "text", text }], details };
 }
 
-export function registerTodoTool(pi: ExtensionAPI, store: TodoStore): void {
+export function registerTodoTool(
+	pi: ExtensionAPI,
+	store: TodoStore,
+	onSuccess: (id: string, before: TaskState, after: TaskState) => void,
+): void {
 	const guidance = validateGuidanceFields(loadConfig().guidance);
 	pi.registerTool({
 		name: TOOL_NAME,
@@ -76,7 +80,8 @@ export function registerTodoTool(pi: ExtensionAPI, store: TodoStore): void {
 
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const key = sid(ctx);
-			const { state, op } = applyTaskMutation(store.getState(key), params.action, params as TaskMutationParams);
+			const before = store.getState(key);
+			const { state, op } = applyTaskMutation(before, params.action, params as TaskMutationParams);
 			const toolResult = buildToolResult(params.action, params as TaskMutationParams, state, op);
 			if (changesState(op)) {
 				// Persist before committing in-memory state so a failed/stale appendEntry
@@ -85,6 +90,8 @@ export function registerTodoTool(pi: ExtensionAPI, store: TodoStore): void {
 				pi.appendEntry(STATE_ENTRY_TYPE, toolResult.details);
 				store.setState(key, state);
 			}
+			// Includes nested ctx.executeTool calls, which may not emit a todo toolResult.
+			if (op.kind !== "error") onSuccess(key, before, state);
 			const piCcTodoTransition = selectTodoTransition(op, state);
 			if (!piCcTodoTransition) return toolResult;
 			return {

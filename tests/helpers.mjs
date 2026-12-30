@@ -72,6 +72,7 @@ export function createExtensionHarness({ sessionId = "fg-session", idle = true }
 	const commands = new Map();
 	const shortcuts = new Map();
 	const branch = [];
+	let entryId = 0;
 	const notifications = [];
 	const widgets = new Map();
 	let currentSessionId = sessionId;
@@ -109,6 +110,7 @@ export function createExtensionHarness({ sessionId = "fg-session", idle = true }
 		sessionManager: {
 			getSessionId: () => sid,
 			getBranch: () => branch,
+			getLeafId: () => branch.at(-1)?.id ?? null,
 		},
 	});
 
@@ -136,7 +138,7 @@ export function createExtensionHarness({ sessionId = "fg-session", idle = true }
 			shortcuts.set(key, def);
 		},
 		appendEntry(customType, data) {
-			branch.push({ type: "custom", customType, data: structuredClone(data) });
+			branch.push({ id: String(++entryId), type: "custom", customType, data: structuredClone(data) });
 		},
 	};
 
@@ -158,6 +160,7 @@ export function createExtensionHarness({ sessionId = "fg-session", idle = true }
 		const isError = Boolean(result.details?.error);
 		await emit("tool_execution_end", { toolName: "todo", result, isError }, ctxOverrides);
 		branch.push({
+			id: String(++entryId),
 			type: "message",
 			message: { role: "toolResult", toolName: "todo", details: structuredClone(result.details) },
 		});

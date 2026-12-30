@@ -103,6 +103,21 @@ rejects dangling ids, deleted dependencies, self-blocks, and cycles before
 anything is written. Creating tasks while prior open tasks exist echoes those
 open tasks so superseded routes are easy to clean up.
 
+### Pi: checking unfinished work
+
+After a non-aborted run successfully uses `todo` (including reads), Pi checks
+for tasks still marked `in_progress`. The next run's first request can include
+one temporary status-only reminder with task IDs, not task text. This does not
+start a request, resume work, change tasks, or prevent parallel work. The
+reminder is skipped if `todo` is disabled or the last message is not user input.
+
+Unresolved `blockedBy` dependencies and explicit metadata markers are excluded:
+`blocked` or `waiting` set to true or a non-empty reason, or `status` set to
+`"blocked"` or `"waiting"`. These are metadata conventions, not new task statuses.
+Unchanged tasks are not reminded again, even after compaction. Candidates and
+deduplication are in memory only: reload and branch switches discard them.
+Restoring a list alone never schedules a reminder.
+
 ## Development
 
 ```sh
