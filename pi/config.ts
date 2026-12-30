@@ -24,6 +24,7 @@ export interface GuidanceFields {
 }
 
 interface TodoConfig {
+	singleActivePerOwner?: boolean;
 	guidance?: GuidanceFields;
 	maxWidgetLines?: number;
 	/**

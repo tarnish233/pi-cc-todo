@@ -271,6 +271,49 @@ async function setupExtension() {
 	return h;
 }
 
+test("Pi singleActivePerOwner is opt-in and switches atomically in input order", async () => {
+	for (const value of [undefined, false, "true", true]) {
+		const cfg = withConfig({ singleActivePerOwner: value });
+		try {
+			const h = await setupExtension();
+			const start = (subject, owner) => ({ subject, owner, status: "in_progress" });
+			const statuses = result => result.details.tasks.map(t => t.status);
+			await h.callTodo({ action: "create", ...start("old", "a") });
+			const created = await h.callTodo({ action: "create", tasks: [
+				start("first", "a"), start("independent", "b"), start("last", "a"),
+			] });
+			const loser = value === true ? "pending" : "in_progress";
+			assert.deepEqual(statuses(created), [loser, loser, "in_progress", "in_progress"]);
+			assert.equal(created.details.piCcTodoTransition.id, 4);
+			if (value !== true) continue;
+			const before = h.branch.filter(e => e.type === "custom").length;
+			const failed = await h.callTodo({ action: "update", updates: [
+				{ id: 2, status: "in_progress" }, { id: 99, status: "completed" },
+			] });
+			assert.ok(failed.details.error);
+			assert.deepEqual(statuses(failed), statuses(created));
+			const updated = await h.callTodo({ action: "update", updates: [
+				{ id: 2, status: "in_progress", subject: "edited" }, { id: 1, status: "in_progress" },
+			] });
+			assert.deepEqual(statuses(updated), ["in_progress", "pending", "in_progress", "pending"]);
+			assert.equal(updated.details.tasks[1].subject, "edited");
+			assert.equal(updated.details.piCcTodoTransition.id, 1);
+			assert.match(updated.content[0].text, /Single-active policy/);
+			assert.match(updated.content[0].text, /#4.*in_progress → pending/);
+			assert.equal(h.branch.filter(e => e.type === "custom").length, before + 1);
+			await h.emit("session_compact");
+			assert.deepEqual(statuses(await h.callTodo({ action: "list" })), statuses(updated));
+			const moved = await h.callTodo({ action: "update", id: 3, owner: "a" });
+			assert.deepEqual(statuses(moved), ["pending", "pending", "in_progress", "pending"]);
+			await h.callTodo({ action: "create", ...start("unassigned") });
+			const last = await h.callTodo({ action: "create", ...start("next") });
+			assert.deepEqual(statuses(last).slice(4), ["pending", "in_progress"]);
+		} finally {
+			cfg.restore();
+		}
+	}
+});
+
 test("only the call that commits a status change returns a transient integration receipt", async () => {
 	const h = await setupExtension();
 	const cue = result => result.details.piCcTodoTransition;

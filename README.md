@@ -78,6 +78,7 @@ Read-only, at `$XDG_CONFIG_HOME/pi-cc-todo/config.json` or
 | `maxWidgetLines` | `12` | Content rows the overlay may use, heading included. `0` turns the panel off; floor of `3`. Read per render. |
 | `collapseKey` | `"ctrl+shift+t"` | Collapse/expand shortcut. `"off"` disables it. Rebind needs `/reload`. |
 | `clearCompletedOnNewBatch` | `true` | Retire tasks finished in a previous batch once new work starts. |
+| `singleActivePerOwner` | `false` | Pi only: starting a task moves the same owner’s other active tasks to `pending`. |
 | `keepCompleted` | `0` | How many recently completed tasks the sweep spares. |
 | `guidance` | — | Replaces the built-in prompt copy. Both fields are all-or-nothing. |
 
@@ -102,6 +103,13 @@ numbering resets to `#1`). `completed → in_progress` is rejected. `blockedBy`
 rejects dangling ids, deleted dependencies, self-blocks, and cycles before
 anything is written. Creating tasks while prior open tasks exist echoes those
 open tasks so superseded routes are easy to clean up.
+
+With `"singleActivePerOwner": true`, the last start per owner in a create or
+update batch wins in input order, not task ID order. Reassigning an active task
+counts as a start for its new owner; editing or reasserting its current status
+does not. Unassigned tasks share one owner slot. Other owners remain independent.
+Switches never complete tasks and commit in the same snapshot as the requested
+edits. Invalid batches do nothing. Enabling the option does not rewrite history.
 
 ## Development
 
