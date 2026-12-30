@@ -26,14 +26,14 @@
  * state entries (only one `todo` tool extension should be enabled at a time).
  */
 
-import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { selectHasOpenTasks, selectIsBatchCompleted, selectVisibleTasks } from "../core/state/selectors.ts";
 import { TOOL_NAME } from "../core/state/state.ts";
 import { retireCompletedTasks } from "../core/state/state-reducer.ts";
 import { POST_DISCOVERY_NUDGE, POST_DISCOVERY_NUDGE_TOOL_TURNS } from "../core/tool/guidelines.ts";
 import { getClearCompletedOnNewBatch, getKeepCompleted } from "./config.ts";
-import { replayFromBranch, STATE_ENTRY_TYPE } from "./session/replay.ts";
-import { createTodoStore, sid } from "./session/store.ts";
+import { readArchives, replayFromBranch, STATE_ENTRY_TYPE } from "./session/replay.ts";
+import { createTodoStore, newBatch, sid } from "./session/store.ts";
 import { registerTodoTool } from "./tool/register.ts";
 import { registerCollapseShortcut, registerTodosCommand } from "./tui/commands.ts";
 import {
@@ -70,6 +70,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 	let todoOverlay: TodoOverlay | undefined;
 	const loadTodoOverlay = makeTodoOverlayLoader(importOverlay);
 	let uiCtx: ExtensionUIContext | undefined;
+	let completionCtx: ExtensionContext | undefined;
 	let lifecycleGeneration = 0;
 
 	// ── Completed-batch retirement ─────────────────────────────────────────
@@ -102,8 +103,9 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		if (!getClearCompletedOnNewBatch()) return false;
 		const state = store.getState(id);
 		if (!selectIsBatchCompleted(state)) return false;
-		const next = retireCompletedTasks(state, getKeepCompleted());
-		if (next === state) return false;
+		const retired = retireCompletedTasks(state, getKeepCompleted());
+		if (retired === state) return false;
+		const next = state.batchId ? { ...retired, ...newBatch() } : retired;
 
 		// Persist before committing in-memory state so an invalidated runner proxy
 		// never leaves store and session log out of sync.
@@ -111,8 +113,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 			pi.appendEntry(STATE_ENTRY_TYPE, {
 				action: next.tasks.length === 0 ? "clear" : "delete",
 				params: { reason: "retire-completed-on-new-batch" },
-				tasks: next.tasks,
-				nextId: next.nextId,
+				...next,
 			});
 		} catch (e) {
 			if (!isStaleCtxError(e)) throw e;
@@ -135,7 +136,21 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 	}
 
 	registerTodoTool(pi, store);
-	registerTodosCommand(pi, (ctx) => store.getState(sid(ctx)));
+	// Pi passes only the argument prefix. Recheck the foreground session and
+	// read its live branch on demand; never cache archive IDs across /tree.
+	registerTodosCommand(pi, store, updateTodoOverlay, () => {
+		const ctx = completionCtx;
+		if (!ctx) return [];
+		try {
+			const id = sid(ctx);
+			if (!id || id !== store.getActiveRenderSession() || !ctx.isIdle()) return [];
+			if (selectVisibleTasks(store.getState(id)).length) return [];
+			return [...readArchives(ctx.sessionManager.getBranch()).keys()];
+		} catch (e) {
+			if (!isStaleCtxError(e)) throw e;
+			return [];
+		}
+	});
 	registerCollapseShortcut(pi, () => todoOverlay);
 
 	// Re-key a session's slot from its branch, then refresh the overlay only when
@@ -143,7 +158,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 	// branch — preserve current retirement arming) and session_tree (different
 	// branch — resync retirement arming to the target branch's state).
 	const replayAndRefresh = async (
-		ctx: Parameters<typeof sid>[0] & Parameters<typeof replayFromBranch>[0] & { isIdle?: () => boolean },
+		ctx: ExtensionContext,
 		resyncRetirement: boolean,
 	): Promise<void> => {
 		let isForeground = false;
@@ -153,8 +168,10 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 			store.setState(id, replayFromBranch(ctx));
 			if (resyncRetirement) syncIdleRetirement(id, idle);
 			isForeground = id === store.getActiveRenderSession();
+			if (isForeground && completionCtx) completionCtx = ctx.hasUI && ctx.mode === "tui" ? ctx : undefined;
 		} catch (e) {
 			if (!isStaleCtxError(e)) throw e;
+			completionCtx = undefined;
 		}
 		if (isForeground) await updateTodoOverlay();
 	};
@@ -172,6 +189,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 			store.setState(id, replayFromBranch(ctx));
 		} catch (e) {
 			if (!isStaleCtxError(e)) throw e;
+			completionCtx = undefined;
 			return;
 		}
 		// A resumed or `/reload`ed session ends no run, so `agent_settled` will not
@@ -180,9 +198,14 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 		syncIdleRetirement(id, idle);
 		if (!ctx.hasUI) return;
 		if (store.getActiveRenderSession() === "") store.setActiveRenderSession(id);
-		if (id !== store.getActiveRenderSession()) return;
+		// A second UI makes the prefix-only callback ambiguous. Fail closed.
+		if (id !== store.getActiveRenderSession()) {
+			completionCtx = undefined;
+			return;
+		}
 		const generation = ++lifecycleGeneration;
 		uiCtx = ctx.ui;
+		completionCtx = ctx.mode === "tui" ? ctx : undefined;
 		await updateTodoOverlay(generation);
 	});
 
@@ -208,6 +231,7 @@ export default function (pi: ExtensionAPI, importOverlay?: TodoOverlayImporter) 
 			clearTimeout(prewarmTimer);
 			lifecycleGeneration++;
 			uiCtx = undefined;
+			completionCtx = undefined;
 			try {
 				todoOverlay?.dispose();
 			} finally {

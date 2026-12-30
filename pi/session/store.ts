@@ -1,4 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { freshEmptyState, type TaskState } from "../../core/state/state.ts";
+
+/** Legacy branches stay unguarded until the first explicit archive. */
+export interface BatchState extends TaskState {
+	batchId?: string;
+	writeToken?: string;
+}
+
+export function newBatch() {
+	return { batchId: randomUUID(), writeToken: randomUUID() };
+}
 
 /**
  * Read the Pi session ID without importing the runtime. Use an empty string
@@ -9,8 +20,8 @@ export function sid(ctx: { sessionManager: { getSessionId(): string } }): string
 }
 
 export interface TodoStore {
-	getState(sessionId: string): TaskState;
-	setState(sessionId: string, next: TaskState): void;
+	getState(sessionId: string): BatchState;
+	setState(sessionId: string, next: BatchState): void;
 	evictSession(sessionId: string): void;
 	getRenderState(): TaskState;
 	getActiveRenderSession(): string;
@@ -27,14 +38,14 @@ export interface TodoStore {
  * other's slots or foreground render pointer.
  */
 export function createTodoStore(): TodoStore {
-	const sessions = new Map<string, TaskState>();
+	const sessions = new Map<string, BatchState>();
 	let activeRenderSession = "";
 
-	const slotFor = (sessionId: string): TaskState => sessions.get(sessionId) ?? freshEmptyState();
+	const slotFor = (sessionId: string): BatchState => sessions.get(sessionId) ?? freshEmptyState();
 
 	return {
 		getState: slotFor,
-		setState(sessionId: string, next: TaskState): void {
+		setState(sessionId: string, next: BatchState): void {
 			sessions.set(sessionId, next);
 		},
 		evictSession(sessionId: string): void {

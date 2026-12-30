@@ -103,6 +103,38 @@ rejects dangling ids, deleted dependencies, self-blocks, and cycles before
 anything is written. Creating tasks while prior open tasks exist echoes those
 open tasks so superseded routes are easy to clean up.
 
+### Explicit batch handoff in Pi
+
+In Pi's TUI, type `/todos ` to see subcommands and press Tab to complete a
+prefix. Type `/todos restore ` to see available archive IDs on the current
+branch when idle with an empty list. Bare `/todos` still shows the active list.
+
+In an idle interactive session:
+
+- `/todos archive` saves the current checklist if it has unresolved work and
+  starts an empty list. It does not mark anything completed.
+- `/todos unresolved` lists only unresolved rows from outstanding archives on
+  this branch, with a restore command for each batch.
+- `/todos restore <archive-id>` restores a whole batch into an **empty** list
+  and consumes that archive. Keeping the original IDs, completed prerequisites,
+  dependencies and metadata avoids dangling references. Archive current work
+  first rather than overwriting or merging it.
+
+Normal input, retries and background notifications never archive work. Each
+handoff is one session entry. Branch replay and compaction preserve archives;
+they are not copied into ordinary tool results.
+
+**Write compatibility:** Until the first explicit archive, existing callers
+can use numeric IDs as before. From that point, read `todo(action:"list")`
+and pass its `writeToken` on every write, including create and clear. Use the
+new token returned by each create: branches can allocate the same numeric ID
+independently. The `batchId` stays stable across edits and creates. Archive,
+restore, clearing the last task or retiring a completed batch issue a new
+identity and token. A stale or missing token rejects the whole
+write, even if the new batch reuses `#1`. Never retarget a delayed operation
+by substituting a fresh token. This is a consistency check, not authorization.
+Older versions do not enforce the guard; avoid editing archived sessions with them.
+
 ## Development
 
 ```sh

@@ -45,6 +45,7 @@ const UpdateTaskInputSchema = Type.Object({
 });
 
 export const TodoParamsSchema = Type.Object({
+	writeToken: Type.Optional(Type.String({ description: "After archive, writes need the latest list/create token." })),
 	action: StringEnum(TASK_ACTIONS, {
 		description: "Required in every call.",
 	}),

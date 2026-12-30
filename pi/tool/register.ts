@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { selectIsBatchCompleted } from "../../core/state/selectors.ts";
 import { TOOL_NAME, type TaskAction, type TaskState } from "../../core/state/state.ts";
@@ -7,7 +8,7 @@ import { formatContent } from "../../core/tool/format-content.ts";
 import { DEFAULT_PROMPT_GUIDELINES, DEFAULT_PROMPT_SNIPPET } from "../../core/tool/guidelines.ts";
 import { loadConfig, validateGuidanceFields } from "../config.ts";
 import { STATE_ENTRY_TYPE, type TaskDetails } from "../session/replay.ts";
-import { sid, type TodoStore } from "../session/store.ts";
+import { newBatch, sid, type BatchState, type TodoStore } from "../session/store.ts";
 import { renderTodoCall, renderTodoResult } from "../tui/format.ts";
 import { prepareTodoArguments } from "./normalize-params.ts";
 import { TOOL_LABEL, TodoParamsSchema } from "./types.ts";
@@ -47,15 +48,16 @@ function selectTodoTransition(op: Op, state: TaskState) {
 function buildToolResult(
 	action: TaskAction,
 	params: TaskMutationParams,
-	state: TaskState,
+	state: BatchState,
 	op: Op,
 ): { content: Array<{ type: "text"; text: string }>; details: TaskDetails } {
-	const text = formatContent(op, state);
+	const text = formatContent(op, state) + (state.batchId ? `\nbatchId: ${state.batchId}\nwriteToken: ${state.writeToken}` : "");
 	const details: TaskDetails = {
 		action,
 		params: params as Record<string, unknown>,
 		tasks: state.tasks,
 		nextId: state.nextId,
+		...(state.batchId ? { batchId: state.batchId, writeToken: state.writeToken } : {}),
 		...(op.kind === "error" ? { error: op.message } : {}),
 	};
 	return { content: [{ type: "text", text }], details };
@@ -67,7 +69,7 @@ export function registerTodoTool(pi: ExtensionAPI, store: TodoStore): void {
 		name: TOOL_NAME,
 		label: TOOL_LABEL,
 		description:
-			"Manage a live task list for multi-step work (3+ phases/steps; skip 1-2 step requests). Actions: create (subject or tasks[]), update (id or updates[]), list, get, delete (id or ids[] for obsolete tasks; finished lists auto-retire), clear.",
+			"Track 3+ steps. Create (subject/tasks[]), update (id/updates[]), list, get, delete (id/ids[]), clear. Finished lists auto-retire.",
 		promptSnippet: guidance.promptSnippet ?? DEFAULT_PROMPT_SNIPPET,
 		promptGuidelines: guidance.promptGuidelines ?? DEFAULT_PROMPT_GUIDELINES,
 		parameters: TodoParamsSchema,
@@ -76,7 +78,25 @@ export function registerTodoTool(pi: ExtensionAPI, store: TodoStore): void {
 
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const key = sid(ctx);
-			const { state, op } = applyTaskMutation(store.getState(key), params.action, params as TaskMutationParams);
+			const before = store.getState(key);
+			const writing = params.action !== "list" && params.action !== "get";
+			if ((writing || params.writeToken !== undefined) && params.writeToken !== before.writeToken) {
+				return buildToolResult(params.action, params, before, {
+					kind: "error",
+					message: "Missing or stale writeToken. Do not retry old work. List and verify the current batch first.",
+				});
+			}
+			const { state: next, op } = applyTaskMutation(before, params.action, params as TaskMutationParams);
+			let state: BatchState = next;
+			if (before.batchId && changesState(op)) {
+				// Two branches can allocate the same numeric ID after a fork. Give
+				// each allocation a distinct write token without changing the batch.
+				state = next.tasks.length === 0 ? { ...next, ...newBatch() } : {
+					...next,
+					batchId: before.batchId,
+					writeToken: op.kind === "create" ? randomUUID() : before.writeToken,
+				};
+			}
 			const toolResult = buildToolResult(params.action, params as TaskMutationParams, state, op);
 			if (changesState(op)) {
 				// Persist before committing in-memory state so a failed/stale appendEntry

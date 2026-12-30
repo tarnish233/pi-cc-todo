@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { beforeEach } from "node:test";
-import { createExtensionHarness, loadModule } from "./helpers.mjs";
+import { createExtensionHarness, findPiInstall, loadModule } from "./helpers.mjs";
 
 const reducer = await loadModule("core/state/state-reducer.ts");
 const selectors = await loadModule("core/state/selectors.ts");
@@ -270,6 +270,203 @@ async function setupExtension() {
 	await h.emit("session_start", { reason: "startup" });
 	return h;
 }
+
+async function todos(h, args) {
+	await h.commands.get("todos").handler(args, h.makeCtx());
+	return h.notifications.at(-1).message;
+}
+
+test("/todos completes subcommands via Pi without running the command", async () => {
+	const h = await setupExtension();
+	const { CombinedAutocompleteProvider } = await import(findPiInstall().piTui);
+	const provider = new CombinedAutocompleteProvider([{ name: "todos", ...h.commands.get("todos") }], process.cwd());
+	const suggest = line => provider.getSuggestions([line], 0, line.length, { signal: new AbortController().signal });
+	const all = await suggest("/todos ");
+	assert.ok(all, "expected /todos subcommand suggestions");
+	assert.deepEqual(all.items.map(i => i.value), ["archive", "unresolved", "restore"]);
+	assert.ok(all.items.every(i => i.description && i.label === i.value));
+	const line = "/todos ar";
+	const match = await suggest(line);
+	assert.deepEqual(match.items.map(i => i.value), ["archive"]);
+	assert.deepEqual(provider.applyCompletion([line], 0, line.length, match.items[0], match.prefix).lines, ["/todos archive"]);
+	assert.equal(await suggest("/todos unknown"), null);
+	assert.equal(await suggest("/todos archive "), null);
+	assert.equal(await suggest("/todos restore "), null);
+	assert.deepEqual(h.branch, []);
+	assert.deepEqual(h.notifications, []);
+	assert.match(await todos(h, ""), /No todos/);
+});
+
+test("restore completion reads only outstanding IDs on the live, restorable branch", async () => {
+	const h = await setupExtension();
+	const complete = h.commands.get("todos").getArgumentCompletions;
+	await h.callTodo({ action: "create", subject: "private task" });
+	const restore = (await todos(h, "archive")).match(/restore [\w-]+/)[0];
+	const archived = structuredClone(h.branch);
+	const items = await complete("restore ");
+	assert.deepEqual(items.map(i => i.value), [restore]);
+	assert.doesNotMatch(JSON.stringify(items), /private task/);
+	assert.deepEqual(await complete(restore.slice(0, 15)), items);
+	assert.equal(await complete("restore invalid"), null);
+	assert.equal(await complete(`${restore} extra`), null);
+	assert.deepEqual(h.branch, archived);
+	h.setIdle(false);
+	assert.equal(await complete("restore "), null);
+	h.setIdle(true);
+	h.branch.length = 0; // An empty sibling branch must not inherit the previous IDs.
+	await h.emit("session_tree");
+	assert.equal(await complete("restore "), null);
+	h.branch.splice(0, h.branch.length, ...archived);
+	await h.emit("session_tree");
+	assert.deepEqual(await complete("restore "), items);
+	await todos(h, restore);
+	assert.equal(await complete("restore "), null);
+	await todos(h, "archive");
+	const next = await complete("restore ");
+	assert.equal(next.length, 1);
+	assert.notEqual(next[0].value, restore);
+	const { writeToken } = (await h.callTodo({ action: "list" })).details;
+	await h.callTodo({ action: "create", subject: "active", writeToken });
+	assert.equal(await complete("restore "), null);
+});
+
+test("restore suggestions fail closed without a valid foreground session", async () => {
+	const h = createExtensionHarness();
+	let manager;
+	h.pi.on("session_start", (_event, ctx) => { manager = ctx.sessionManager; });
+	initExtension(h.pi, async () => overlayMod);
+	const complete = h.commands.get("todos").getArgumentCompletions;
+	assert.equal(await complete("restore "), null);
+	await h.emit("session_start");
+	await h.callTodo({ action: "create", subject: "private" });
+	await todos(h, "archive");
+	assert.equal((await complete("restore ")).length, 1);
+	await h.emit("session_start", {}, { sid: "other-ui" });
+	assert.equal(await complete("restore "), null);
+	await h.emit("session_start", { reason: "reload" });
+	assert.equal((await complete("restore ")).length, 1);
+	const original = manager.getSessionId;
+	manager.getSessionId = () => "another-session";
+	assert.equal(await complete("restore "), null);
+	manager.getSessionId = original;
+	manager.getBranch = () => { throw new Error("stale after session replacement"); };
+	assert.equal(await complete("restore "), null);
+	await h.emit("session_shutdown");
+	assert.equal(await complete("restore "), null);
+	await h.emit("session_start", {}, { hasUI: false, sid: "child" });
+	assert.equal(await complete("restore "), null);
+	assert.equal((await complete("un"))[0].value, "unresolved");
+});
+
+test("archive is explicit, branch-local and restores the entire dependency graph exactly once", async () => {
+	const h = await setupExtension();
+	await h.callTodo({ action: "create", subject: "approval", metadata: { blocked: "sign-off" } });
+	await h.callTodo({ action: "create", subject: "ship", blockedBy: [1], owner: "ops" });
+	await h.callTodo({ action: "create", subject: "finished" });
+	const original = await h.callTodo({ action: "update", id: 3, status: "completed" });
+	const before = structuredClone(h.branch);
+	await h.emit("agent_settled", { aborted: false });
+	await h.emit("agent_start");
+	assert.deepEqual(h.branch, before);
+	assert.match(await todos(h, "archive"), /archived/i);
+	assert.deepEqual((await h.callTodo({ action: "list" })).details.tasks, []);
+	const archived = structuredClone(h.branch);
+	h.branch.splice(0, h.branch.length, ...before);
+	await h.emit("session_tree");
+	assert.match(await todos(h, "unresolved"), /no archived/i);
+	h.branch.splice(0, h.branch.length, ...archived);
+	await h.emit("session_tree");
+	await h.emit("session_compact");
+	await h.emit("session_start", { reason: "reload" });
+	const summary = await todos(h, "unresolved");
+	assert.match(summary, /approval[\s\S]*ship/);
+	assert.doesNotMatch(summary, /finished/);
+	const restore = summary.match(/restore [\w-]+/)[0];
+	assert.match(await todos(h, restore), /restored/i);
+	assert.deepEqual((await h.callTodo({ action: "list" })).details.tasks, original.details.tasks);
+	await h.emit("session_compact");
+	assert.match(await todos(h, "unresolved"), /no archived/i);
+	assert.match(await todos(h, restore), /not found|not empty/i);
+});
+
+test("guarded batches reject late and unscoped writes even after restore and ID reuse", async () => {
+	const h = await setupExtension();
+	await h.callTodo({ action: "create", subject: "old" });
+	await todos(h, "archive");
+	const list = () => h.callTodo({ action: "list" });
+	const first = (await list()).details;
+	assert.ok(first.batchId && first.writeToken);
+	const made = await h.callTodo({ action: "create", subject: "middle", writeToken: first.writeToken });
+	assert.equal(made.details.tasks[0].id, 1);
+	assert.equal(made.details.batchId, first.batchId);
+	const restore = (await todos(h, "unresolved")).match(/restore [\w-]+/)[0];
+	assert.match(await todos(h, restore), /not empty/i);
+	await todos(h, "archive");
+	const current = (await list()).details;
+	assert.notEqual(current.batchId, first.batchId);
+	const created = await h.callTodo({ action: "create", subject: "new", writeToken: current.writeToken });
+	await h.emit("session_start", { reason: "reload" });
+	const count = () => h.branch.filter(e => e.type === "custom").length;
+	const before = count();
+	for (const mutation of [
+		{ action: "update", id: 1, status: "completed" }, { action: "delete", ids: [1] },
+		{ action: "update", updates: [{ id: 1, subject: "wrong" }] }, { action: "clear" },
+		{ action: "create", subject: "late" },
+	]) {
+		for (const writeToken of [undefined, made.details.writeToken, current.writeToken]) {
+			const rejected = await h.callTodo({ ...mutation, writeToken });
+			assert.match(rejected.details.error, /writeToken/);
+		}
+	}
+	assert.equal(count(), before);
+	assert.equal((await list()).details.tasks[0].subject, "new");
+	await h.callTodo({ action: "clear", writeToken: created.details.writeToken });
+	assert.notEqual((await list()).details.batchId, current.batchId);
+	await todos(h, restore);
+	const restored = await list();
+	assert.equal(restored.details.tasks[0].subject, "old");
+	assert.notEqual(restored.details.batchId, first.batchId);
+	assert.match(restored.content[0].text, new RegExp(restored.details.writeToken));
+	const done = await h.callTodo({ action: "update", id: 1, status: "completed", writeToken: restored.details.writeToken });
+	assert.equal(done.details.tasks[0].status, "completed");
+	await h.emit("agent_settled", { aborted: false });
+	await h.emit("agent_start");
+	const retired = await list();
+	assert.deepEqual(retired.details.tasks, []);
+	assert.ok(retired.details.batchId && retired.details.batchId !== restored.details.batchId);
+	assert.match(await todos(h, "unresolved"), /middle/);
+});
+
+test("divergent branches cannot apply a delayed delete to a different task with the same ID", async () => {
+	const h = await setupExtension();
+	await h.callTodo({ action: "create", subject: "initial" });
+	await todos(h, "archive");
+	const base = structuredClone(h.branch);
+	const empty = (await h.callTodo({ action: "list" })).details;
+	const create = subject => h.callTodo({ action: "create", subject, writeToken: empty.writeToken });
+	const a = await create("branch A");
+	h.branch.splice(0, h.branch.length, ...base);
+	await h.emit("session_tree");
+	const b = await create("branch B");
+	assert.equal(a.details.tasks[0].id, b.details.tasks[0].id);
+	assert.equal(a.details.batchId, b.details.batchId);
+	assert.notEqual(a.details.writeToken, b.details.writeToken);
+	const late = await h.callTodo({ action: "delete", id: 1, writeToken: a.details.writeToken });
+	assert.match(late.details.error, /writeToken/);
+	assert.equal((await h.callTodo({ action: "list" })).details.tasks[0].subject, "branch B");
+});
+
+test("archive rejects busy sessions and failed persistence never clears active work", async () => {
+	const h = await setupExtension();
+	await h.callTodo({ action: "create", subject: "keep" });
+	h.setIdle(false);
+	assert.match(await todos(h, "archive"), /idle/i);
+	h.setIdle(true);
+	h.pi.appendEntry = () => { throw new Error("disk full"); };
+	await assert.rejects(todos(h, "archive"), /disk full/);
+	assert.equal((await h.callTodo({ action: "list" })).details.tasks[0].subject, "keep");
+	assert.match(await todos(h, "unresolved"), /no archived/i);
+});
 
 test("only the call that commits a status change returns a transient integration receipt", async () => {
 	const h = await setupExtension();
