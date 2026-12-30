@@ -271,6 +271,62 @@ async function setupExtension() {
 	return h;
 }
 
+test("paused Pi tasks retain reasons across settlement, replay and resume without retiring the batch", async () => {
+	const h = await setupExtension();
+	await h.emit("agent_start");
+	const made = await h.callTodo({ action: "create", tasks: [
+		{ subject: "approve", status: "blocked", reason: "needs sign-off" },
+		{ subject: "report", status: "waiting", reason: "job 42" }, { subject: "done" },
+	] });
+	assert.equal(made.details.error, undefined);
+	const done = await h.callTodo({ action: "update", id: 3, status: "completed" });
+	assert.equal(done.details.piCcTodoTransition.batchCompleted, false);
+	assert.equal(selectors.selectIsBatchCompleted(done.details), false);
+	assert.equal(selectors.selectHasOpenTasks(done.details), true);
+	assert.deepEqual(reducer.retireCompletedTasks(done.details).tasks.map(t => t.status), ["blocked", "waiting"]);
+	await h.emit("agent_settled", { aborted: false });
+	await h.emit("session_compact");
+	await h.emit("session_start", { reason: "reload" });
+	await h.emit("agent_start");
+	assert.match(h.renderOverlay().join("\n"), /1\/3.*paused[\s\S]*blocked: needs sign-off[\s\S]*waiting: job 42/i);
+	await h.commands.get("todos").handler("", h.makeCtx());
+	assert.match(h.notifications.at(-1).message, /paused[\s\S]*needs sign-off[\s\S]*job 42/i);
+	const filtered = await h.callTodo({ action: "list", status: "waiting" });
+	assert.match(filtered.content[0].text, /waiting.*job 42/);
+	assert.doesNotMatch(filtered.content[0].text, /approve/);
+	assert.match((await h.callTodo({ action: "get", id: 1 })).content[0].text, /needs sign-off/);
+	const resumed = await h.callTodo({ action: "update", updates: [
+		{ id: 1, status: "pending" }, { id: 2, status: "in_progress" },
+	] });
+	assert.deepEqual(resumed.details.tasks.map(t => t.status), ["pending", "in_progress", "completed"]);
+	assert.ok(resumed.details.tasks.every(t => t.reason === undefined));
+	const paused = await h.callTodo({ action: "update", id: 2, status: "blocked", reason: "approval" });
+	assert.equal(paused.details.tasks[1].reason, "approval");
+	const edited = await h.callTodo({ action: "update", id: 2, reason: "  sign off  " });
+	assert.equal(edited.details.tasks[1].reason, "sign off");
+	await h.callTodo({ action: "delete", id: 2 });
+	await h.emit("session_compact");
+	const deleted = await h.callTodo({ action: "get", id: 2 });
+	assert.equal(deleted.details.tasks[1].status, "deleted");
+	assert.equal(deleted.details.tasks[1].reason, undefined);
+	assert.equal(h.tools.get("todo").parameters.properties.status.enum.includes("waiting"), true);
+});
+
+test("invalid pause reasons reject the entire batch and cannot corrupt replay", async () => {
+	const h = await setupExtension();
+	await h.callTodo({ action: "create", tasks: [{ subject: "a" }, { subject: "b" }] });
+	for (const reason of [undefined, "  ", "x".repeat(201), 4]) {
+		const result = await h.callTodo({ action: "update", updates: [
+			{ id: 1, status: "completed" }, { id: 2, status: "waiting", reason },
+		] });
+		assert.match(result.details.error, /reason/);
+		assert.equal(result.details.tasks[0].status, "pending");
+	}
+	assert.match((await h.callTodo({ action: "create", subject: "bad", reason: "wrong" })).details.error, /reason/);
+	assert.equal(replay.isTaskDetails(stateWith([{ status: "blocked" }])), false);
+	assert.equal(h.branch.filter(e => e.type === "custom").length, 1);
+});
+
 test("only the call that commits a status change returns a transient integration receipt", async () => {
 	const h = await setupExtension();
 	const cue = result => result.details.piCcTodoTransition;
@@ -584,6 +640,18 @@ test("post-discovery nudge ignores retained completed tasks and respects Pi's ac
 		assert.equal(await h.emit("context", { messages: toolResults }), undefined);
 	} finally {
 		restore();
+	}
+});
+
+test("only Pi's default guidance asks for pause statuses and a reason", async () => {
+	const { formatSystemGuidelines } = await loadModule("core/tool/guidelines.ts");
+	assert.doesNotMatch(formatSystemGuidelines(), /\b(blocked|waiting)\b/);
+	const cfg = withConfig({});
+	try {
+		const h = await setupExtension();
+		assert.match(h.tools.get("todo").promptGuidelines.join(" "), /blocked.*waiting.*reason/);
+	} finally {
+		cfg.restore();
 	}
 });
 

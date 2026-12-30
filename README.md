@@ -103,6 +103,24 @@ rejects dangling ids, deleted dependencies, self-blocks, and cycles before
 anything is written. Creating tasks while prior open tasks exist echoes those
 open tasks so superseded routes are easy to clean up.
 
+### Paused tasks in Pi
+
+Use `blocked` for a missing decision or prerequisite and `waiting` for an
+external result. Both require a nonblank `reason` of at most 200 characters
+when entering the status. For example:
+
+```jsonl
+{"action":"update","id":1,"status":"blocked","reason":"Needs approval"}
+{"action":"create","subject":"Read report","status":"waiting","reason":"Job 42"}
+```
+
+Use `list` with a status filter or `get` to inspect reasons. Update the reason
+in place, or resume with `pending` or `in_progress` to clear it. Paused work
+is visible but not runnable or completed. A batch with only paused and finished
+tasks is paused, not eligible for retirement. Existing snapshots remain readable;
+older Pi versions cannot read snapshots containing the new statuses. OpenCode's
+tool enums are unchanged.
+
 ## Development
 
 ```sh

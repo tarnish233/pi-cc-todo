@@ -12,7 +12,7 @@ function formatListLine(t: Task): string {
 	const block = refs ? ` ⛓ ${refs}` : "";
 	const active = formatActiveForm(t);
 	const form = active ? ` ${active}` : "";
-	return `[${t.status}] #${t.id} ${sanitizeTerminalText(t.subject)}${form}${block}`;
+	return `[${t.status}] #${t.id} ${sanitizeTerminalText(t.subject)}${form}${block}${t.reason ? ` — ${sanitizeTerminalText(t.reason)}` : ""}`;
 }
 
 /**
@@ -25,6 +25,7 @@ function formatGetLines(task: Task, state: TaskState): string {
 	const blocksRefs = formatTaskRefs(blocks, ", ");
 	const lines = [`#${task.id} [${task.status}] ${sanitizeTerminalText(task.subject)}`];
 	if (task.description) lines.push(`  description: ${sanitizeTerminalText(task.description)}`);
+	if (task.reason) lines.push(`  reason: ${sanitizeTerminalText(task.reason)}`);
 	if (task.activeForm) lines.push(`  activeForm: ${sanitizeTerminalText(task.activeForm)}`);
 	if (blockedByRefs) lines.push(`  blockedBy: ${blockedByRefs}`);
 	if (blocksRefs) lines.push(`  blocks: ${blocksRefs}`);
@@ -47,7 +48,7 @@ export function formatContent(op: Op, state: TaskState): string {
 			});
 			const createdIds = new Set(op.taskIds);
 			const priorOpen = state.tasks.filter(
-				(t) => !createdIds.has(t.id) && (t.status === "pending" || t.status === "in_progress"),
+				(t) => !createdIds.has(t.id) && t.status !== "completed" && t.status !== "deleted",
 			);
 			if (priorOpen.length > 0) {
 				lines.push(

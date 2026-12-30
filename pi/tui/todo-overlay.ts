@@ -124,7 +124,7 @@ export class TodoOverlay {
 
 		const headingColor = hasActive ? "accent" : "dim";
 		const headingIcon = hasActive ? "●" : "○";
-		const headingText = `Todos (${counts.completed}/${counts.total})`;
+		const headingText = `Todos (${counts.completed}/${counts.total})${!hasActive && counts.paused ? " · paused" : ""}`;
 		const heading = truncate(`${theme.fg(headingColor, headingIcon)} ${theme.fg(headingColor, headingText)}`);
 
 		// Collapsed view: just the heading + a dim "└─" expand hint, then the
@@ -151,7 +151,7 @@ export class TodoOverlay {
 			lines.push(truncate(`${theme.fg("dim", "├─")} ${formatOverlayTaskLine(task, theme, showIds)}`));
 		}
 
-		const totalHidden = layout.hiddenCompleted + layout.hiddenInProgress + layout.hiddenPending;
+		const totalHidden = layout.hiddenCompleted + layout.hiddenInProgress + layout.hiddenPending + layout.hiddenPaused;
 		if (totalHidden === 0) {
 			const last = lines.length - 1;
 			lines[last] = lines[last].replace("├─", "└─");
@@ -159,6 +159,7 @@ export class TodoOverlay {
 		}
 
 		const overflowParts: string[] = [];
+		if (layout.hiddenPaused) overflowParts.push(`${layout.hiddenPaused} paused`);
 		if (layout.hiddenCompleted > 0) overflowParts.push(`${layout.hiddenCompleted} ${formatStatusLabel("completed")}`);
 		if (layout.hiddenInProgress > 0) overflowParts.push(`${layout.hiddenInProgress} ${formatStatusLabel("in_progress")}`);
 		if (layout.hiddenPending > 0) overflowParts.push(`${layout.hiddenPending} ${formatStatusLabel("pending")}`);

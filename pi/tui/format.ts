@@ -11,6 +11,8 @@ import type { TaskDetails } from "../session/replay.ts";
 // ---------------------------------------------------------------------------
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
+	blocked: "blocked",
+	waiting: "waiting",
 	pending: "pending",
 	in_progress: "in progress",
 	completed: "completed",
@@ -27,6 +29,8 @@ function isKnownStatus(value: unknown): value is TaskStatus {
 }
 
 export const STATUS_GLYPH: Record<TaskStatus, string> = {
+	blocked: "⊗",
+	waiting: "◷",
 	pending: "○",
 	in_progress: "◐",
 	completed: "●",
@@ -39,6 +43,8 @@ export const STATUS_GLYPH: Record<TaskStatus, string> = {
  * `error` + `✗`).
  */
 export const STATUS_COLOR: Record<TaskStatus, "dim" | "warning" | "success" | "muted"> = {
+	blocked: "warning",
+	waiting: "muted",
 	pending: "dim",
 	in_progress: "warning",
 	completed: "success",
@@ -66,6 +72,9 @@ export const ACTION_GLYPH: Record<TaskAction, string> = {
  */
 export function overlayStatusGlyph(status: TaskStatus, theme: Theme): string {
 	switch (status) {
+		case "blocked":
+		case "waiting":
+			return theme.fg(STATUS_COLOR[status], STATUS_GLYPH[status]);
 		case "pending":
 			return theme.fg("dim", "○");
 		case "in_progress":
@@ -92,6 +101,7 @@ export function formatOverlayTaskLine(t: Task, theme: Theme, showId: boolean): s
 	let line = `${glyph}`;
 	if (showId) line += ` ${theme.fg("dim", `#${t.id}`)}`;
 	line += ` ${subject}`;
+	if (t.reason) line += ` — ${t.status}: ${sanitizeTerminalText(t.reason)}`;
 	const active = formatActiveForm(t);
 	if (active) line += ` ${theme.fg("muted", active)}`;
 	const refs = formatTaskRefs(t.blockedBy);
@@ -108,7 +118,7 @@ export function formatCommandTaskLine(t: Task, glyph: string): string {
 	const form = active ? ` ${active}` : "";
 	const refs = formatTaskRefs(t.blockedBy);
 	const block = refs ? `    ⛓ ${refs}` : "";
-	return `  ${glyph} #${t.id} ${sanitizeTerminalText(t.subject)}${form}${block}`;
+	return `  ${glyph} #${t.id} ${sanitizeTerminalText(t.subject)}${form}${block}${t.reason ? ` — ${t.status}: ${sanitizeTerminalText(t.reason)}` : ""}`;
 }
 
 // ---------------------------------------------------------------------------

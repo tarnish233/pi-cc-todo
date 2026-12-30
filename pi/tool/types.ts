@@ -1,5 +1,5 @@
 import { type Static, type TUnsafe, Type } from "typebox";
-import { CREATE_TASK_STATUSES, TASK_ACTIONS, TASK_STATUSES } from "../../core/state/state.ts";
+import { CREATE_TASK_STATUSES, PAUSED_STATUSES, TASK_ACTIONS, TASK_STATUSES } from "../../core/state/state.ts";
 
 /**
  * A `{ type: "string", enum }` schema, the form Google's API and other providers accept where
@@ -21,12 +21,15 @@ export const TOOL_LABEL = "Todo";
 // ---------------------------------------------------------------------------
 
 const TaskIdSchema = Type.Integer();
+const statuses = [...TASK_STATUSES, ...PAUSED_STATUSES] as const;
+const reason = Type.Optional(Type.String());
 
 const CreateTaskInputSchema = Type.Object({
 	subject: Type.String(),
 	description: Type.Optional(Type.String()),
 	activeForm: Type.Optional(Type.String()),
-	status: Type.Optional(StringEnum(CREATE_TASK_STATUSES)),
+	status: Type.Optional(StringEnum([...CREATE_TASK_STATUSES, ...PAUSED_STATUSES] as const)),
+	reason,
 	blockedBy: Type.Optional(Type.Array(TaskIdSchema, { description: "Existing ids only." })),
 	owner: Type.Optional(Type.String()),
 	metadata: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
@@ -37,7 +40,8 @@ const UpdateTaskInputSchema = Type.Object({
 	subject: Type.Optional(Type.String()),
 	description: Type.Optional(Type.String()),
 	activeForm: Type.Optional(Type.String()),
-	status: Type.Optional(StringEnum(TASK_STATUSES)),
+	status: Type.Optional(StringEnum(statuses)),
+	reason,
 	addBlockedBy: Type.Optional(Type.Array(TaskIdSchema)),
 	removeBlockedBy: Type.Optional(Type.Array(TaskIdSchema)),
 	owner: Type.Optional(Type.String()),
@@ -52,10 +56,11 @@ export const TodoParamsSchema = Type.Object({
 	description: Type.Optional(Type.String({ description: "Task details." })),
 	activeForm: Type.Optional(Type.String({ description: "Present-continuous label while in_progress." })),
 	status: Type.Optional(
-		StringEnum(TASK_STATUSES, {
-			description: "Status (create: pending/in_progress; update/list).",
+		StringEnum(statuses, {
+			description: "Create excludes completed/deleted.",
 		}),
 	),
+	reason,
 	blockedBy: Type.Optional(Type.Array(TaskIdSchema, { description: "Prerequisite ids (create)." })),
 	addBlockedBy: Type.Optional(Type.Array(TaskIdSchema, { description: "Add prerequisite ids (update)." })),
 	removeBlockedBy: Type.Optional(Type.Array(TaskIdSchema, { description: "Remove prerequisite ids (update)." })),

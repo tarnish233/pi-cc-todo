@@ -2,6 +2,9 @@ import type { TaskMutationParams } from "./task-input.ts";
 import { isTransitionValid } from "./invariants.ts";
 import {
 	freshEmptyState,
+	isOpen,
+	isPaused,
+	validReason,
 	type CreateTaskStatus,
 	type Task,
 	type TaskAction,
@@ -63,10 +66,11 @@ function errorResult(state: TaskState, message: string): ApplyResult {
 }
 
 /** Per-task create fields: on a batch they belong to each `tasks[]` item. */
-const BATCH_ITEM_FIELDS = ["description", "activeForm", "status", "blockedBy", "owner", "metadata"] as const;
+const BATCH_ITEM_FIELDS = ["reason", "description", "activeForm", "status", "blockedBy", "owner", "metadata"] as const;
 
 /** Per-task update fields: on a batch they belong to each `updates[]` item. */
 const BATCH_UPDATE_FIELDS = [
+	"reason",
 	"subject",
 	"description",
 	"activeForm",
@@ -96,11 +100,14 @@ function mergeMetadata(
 	return Object.keys(merged).length ? merged : undefined;
 }
 
-function validateCreateStatus(status: unknown, label?: string): { status: CreateTaskStatus } | { error: string } {
-	if (status === undefined) return { status: "pending" };
-	if (status === "pending" || status === "in_progress") return { status };
+const REASON_ERROR = "reason must be 1–200 non-blank characters for blocked/waiting only";
+
+function validateCreateStatus(spec: TaskMutationParams, label?: string): { status: CreateTaskStatus } | { error: string } {
+	const { status = "pending" } = spec;
+	if (!validReason(status, spec.reason)) return { error: label ? `${label}: ${REASON_ERROR}` : REASON_ERROR };
+	if (status === "pending" || status === "in_progress" || isPaused(status)) return { status };
 	const prefix = label ? `${label}: ` : "";
-	return { error: `${prefix}create status must be pending or in_progress (got ${String(status)})` };
+	return { error: `${prefix}create status must be pending or in_progress, blocked or waiting (got ${String(status)})` };
 }
 
 function buildCreatedTask(id: number, spec: TaskMutationParams, subject: string, status: CreateTaskStatus): Task {
@@ -110,6 +117,7 @@ function buildCreatedTask(id: number, spec: TaskMutationParams, subject: string,
 		status,
 	};
 	if (spec.description) newTask.description = spec.description;
+	if (spec.reason) newTask.reason = spec.reason.trim();
 	if (spec.activeForm) newTask.activeForm = spec.activeForm;
 	if (spec.blockedBy?.length) newTask.blockedBy = [...new Set(spec.blockedBy)];
 	if (spec.owner) newTask.owner = spec.owner;
@@ -185,6 +193,7 @@ function taskChanged(before: Task, after: Task): boolean {
 	return (
 		before.subject !== after.subject ||
 		before.status !== after.status ||
+		before.reason !== after.reason ||
 		before.description !== after.description ||
 		before.activeForm !== after.activeForm ||
 		before.owner !== after.owner ||
@@ -203,12 +212,13 @@ function buildUpdatedTask(current: Task, spec: TaskMutationParams): Task | strin
 		spec.description !== undefined ||
 		spec.activeForm !== undefined ||
 		spec.status !== undefined ||
+		spec.reason !== undefined ||
 		spec.owner !== undefined ||
 		spec.metadata !== undefined ||
 		(spec.addBlockedBy && spec.addBlockedBy.length > 0) ||
 		(spec.removeBlockedBy && spec.removeBlockedBy.length > 0);
 	if (!hasMutation) {
-		return "update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, or removeBlockedBy";
+		return "update requires at least one mutable field: subject, description, activeForm, status, reason, owner, metadata, addBlockedBy, or removeBlockedBy";
 	}
 
 	if (spec.subject !== undefined && (typeof spec.subject !== "string" || !spec.subject.trim())) {
@@ -236,7 +246,11 @@ function buildUpdatedTask(current: Task, spec: TaskMutationParams): Task | strin
 
 	const newMetadata = mergeMetadata(current.metadata, spec.metadata);
 
+	const reason = spec.reason === undefined && current.status === newStatus ? current.reason : spec.reason;
+	if (!validReason(newStatus, reason)) return REASON_ERROR;
 	const updated: Task = { ...current, status: newStatus };
+	if (reason) updated.reason = reason.trim();
+	else delete updated.reason;
 	if (spec.subject !== undefined) updated.subject = spec.subject;
 	if (spec.description !== undefined) {
 		if (spec.description) updated.description = spec.description;
@@ -388,7 +402,7 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 					if (spec.addBlockedBy !== undefined || spec.removeBlockedBy !== undefined) {
 						return errorResult(state, `tasks[${i}]: use blockedBy on create, not addBlockedBy/removeBlockedBy`);
 					}
-					const checkedStatus = validateCreateStatus(spec.status, `tasks[${i}]`);
+					const checkedStatus = validateCreateStatus(spec, `tasks[${i}]`);
 					if ("error" in checkedStatus) return errorResult(state, checkedStatus.error);
 					items.push({ spec, subject, status: checkedStatus.status });
 				}
@@ -407,7 +421,7 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 			if (typeof params.subject !== "string" || !params.subject.trim()) {
 				return errorResult(state, "subject required for create");
 			}
-			const checkedStatus = validateCreateStatus(params.status);
+			const checkedStatus = validateCreateStatus(params);
 			if ("error" in checkedStatus) return errorResult(state, checkedStatus.error);
 			const blockedError = validateCreateBlockedBy(state, params.blockedBy, new Set());
 			if (blockedError) return errorResult(state, blockedError);
@@ -473,6 +487,7 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 			const newTasks = [...state.tasks];
 			for (const { idx, task } of targets) {
 				newTasks[idx] = { ...task, status: "deleted" };
+				delete newTasks[idx].reason;
 			}
 			const stripped = stripDeletedDeps(newTasks, seen);
 			const hasVisible = stripped.some((t) => t.status !== "deleted");
@@ -509,7 +524,7 @@ export function retireCompletedTasks(state: TaskState, keepCompleted = 0): TaskS
 	const keep = Math.max(0, Math.floor(keepCompleted));
 	if (completed.length === 0) return state;
 
-	const hasActive = state.tasks.some((t) => t.status === "pending" || t.status === "in_progress");
+	const hasActive = state.tasks.some(isOpen);
 	if (!hasActive && keep === 0) {
 		return freshEmptyState();
 	}
@@ -518,7 +533,7 @@ export function retireCompletedTasks(state: TaskState, keepCompleted = 0): TaskS
 	const nextTasks: Task[] = [];
 	const prunedIds = new Set<number>();
 	for (const task of state.tasks) {
-		if (task.status === "pending" || task.status === "in_progress" || keptCompletedIds.has(task.id)) {
+		if (isOpen(task) || keptCompletedIds.has(task.id)) {
 			nextTasks.push(task);
 		} else {
 			prunedIds.add(task.id);

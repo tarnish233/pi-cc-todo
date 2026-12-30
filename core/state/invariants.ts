@@ -8,8 +8,10 @@ import type { TaskStatus } from "./state.ts";
  * table only enumerates actual transitions.
  */
 export const VALID_TRANSITIONS: Record<TaskStatus, ReadonlySet<TaskStatus>> = {
-	pending: new Set(["in_progress", "completed", "deleted"]),
-	in_progress: new Set(["pending", "completed", "deleted"]),
+	pending: new Set(["in_progress", "blocked", "waiting", "completed", "deleted"]),
+	in_progress: new Set(["pending", "blocked", "waiting", "completed", "deleted"]),
+	blocked: new Set(["pending", "in_progress", "waiting", "completed", "deleted"]),
+	waiting: new Set(["pending", "in_progress", "blocked", "completed", "deleted"]),
 	completed: new Set(["deleted"]),
 	deleted: new Set(),
 };

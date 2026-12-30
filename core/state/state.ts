@@ -9,10 +9,26 @@
 export const TOOL_NAME = "todo";
 
 export const TASK_STATUSES = ["pending", "in_progress", "completed", "deleted"] as const;
-export type TaskStatus = (typeof TASK_STATUSES)[number];
+// Hosts opt in to pause inputs without changing the legacy tool enums.
+export const PAUSED_STATUSES = ["blocked", "waiting"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number] | (typeof PAUSED_STATUSES)[number];
+
+export function isPaused(status: unknown): status is (typeof PAUSED_STATUSES)[number] {
+	return status === "blocked" || status === "waiting";
+}
+
+export function validReason(status: unknown, reason: unknown): boolean {
+	return isPaused(status)
+		? typeof reason === "string" && reason.trim().length > 0 && reason.length <= 200
+		: reason === undefined;
+}
+
+export function isOpen(task: Task): boolean {
+	return task.status !== "deleted" && task.status !== "completed";
+}
 
 export const CREATE_TASK_STATUSES = ["pending", "in_progress"] as const;
-export type CreateTaskStatus = (typeof CREATE_TASK_STATUSES)[number];
+export type CreateTaskStatus = (typeof CREATE_TASK_STATUSES)[number] | (typeof PAUSED_STATUSES)[number];
 
 export const TASK_ACTIONS = ["create", "update", "list", "get", "delete", "clear"] as const;
 export type TaskAction = (typeof TASK_ACTIONS)[number];
@@ -23,6 +39,7 @@ export interface Task {
 	description?: string;
 	activeForm?: string;
 	status: TaskStatus;
+	reason?: string;
 	blockedBy?: number[];
 	owner?: string;
 	metadata?: Record<string, unknown>;
@@ -39,7 +56,7 @@ export function freshEmptyState(): TaskState {
 	return { tasks: [], nextId: 1 };
 }
 
-const TASK_STATUS_SET: ReadonlySet<unknown> = new Set<TaskStatus>(TASK_STATUSES);
+const TASK_STATUS_SET: ReadonlySet<unknown> = new Set<TaskStatus>([...TASK_STATUSES, ...PAUSED_STATUSES]);
 
 const isPositiveSafeInt = (value: unknown): value is number =>
 	typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
@@ -56,6 +73,7 @@ export function isTask(value: unknown): value is Task {
 		isPositiveSafeInt(value.id) &&
 		typeof value.subject === "string" &&
 		TASK_STATUS_SET.has(value.status) &&
+		validReason(value.status, value.reason) &&
 		optional(value.description, isString) &&
 		optional(value.activeForm, isString) &&
 		optional(value.owner, isString) &&

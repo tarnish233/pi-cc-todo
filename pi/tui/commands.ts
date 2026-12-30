@@ -15,13 +15,14 @@ export function registerTodosCommand(pi: ExtensionAPI, readState: (ctx: Extensio
 				return;
 			}
 			const groups = selectTasksByStatus(readState(ctx));
-			const total = groups.pending.length + groups.inProgress.length + groups.completed.length;
+			const total = groups.pending.length + groups.inProgress.length + groups.paused.length + groups.completed.length;
 			if (total === 0) {
 				ctx.ui.notify("No todos yet. Ask the agent to add some!", "info");
 				return;
 			}
 
 			const header: string[] = [];
+			if (groups.paused.length) header.push(`${groups.paused.length} paused`);
 			if (groups.completed.length > 0) header.push(`${groups.completed.length}/${total} ${formatStatusLabel("completed")}`);
 			if (groups.inProgress.length > 0) header.push(`${groups.inProgress.length} ${formatStatusLabel("in_progress")}`);
 			if (groups.pending.length > 0) header.push(`${groups.pending.length} ${formatStatusLabel("pending")}`);
@@ -34,6 +35,10 @@ export function registerTodosCommand(pi: ExtensionAPI, readState: (ctx: Extensio
 			if (groups.inProgress.length > 0) {
 				lines.push("── In Progress ──");
 				for (const task of groups.inProgress) lines.push(formatCommandTaskLine(task, "◐"));
+			}
+			if (groups.paused.length) {
+				lines.push("── Paused ──");
+				for (const task of groups.paused) lines.push(formatCommandTaskLine(task, "Ⅱ"));
 			}
 			if (groups.completed.length > 0) {
 				lines.push("── Completed ──");

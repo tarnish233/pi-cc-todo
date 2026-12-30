@@ -1,4 +1,4 @@
-import type { Task, TaskState } from "./state.ts";
+import { isOpen, isPaused, type Task, type TaskState } from "./state.ts";
 
 /** Tasks excluding deleted tombstones — the canonical "what's visible". */
 export function selectVisibleTasks(state: TaskState): readonly Task[] {
@@ -7,44 +7,50 @@ export function selectVisibleTasks(state: TaskState): readonly Task[] {
 
 /** Whether a plan still has work to do, even when completed tasks stay visible. */
 export function selectHasOpenTasks(state: TaskState): boolean {
-	return state.tasks.some((task) => task.status === "pending" || task.status === "in_progress");
+	return state.tasks.some(isOpen);
 }
 
 /** Group visible tasks by status. */
 export interface TasksByStatus {
 	pending: readonly Task[];
+	paused: readonly Task[];
 	inProgress: readonly Task[];
 	completed: readonly Task[];
 }
 export function selectTasksByStatus(state: TaskState): TasksByStatus {
 	const pending: Task[] = [];
+	const paused: Task[] = [];
 	const inProgress: Task[] = [];
 	const completed: Task[] = [];
 	for (const task of state.tasks) {
-		if (task.status === "pending") pending.push(task);
+		if (isPaused(task.status)) paused.push(task);
+		else if (task.status === "pending") pending.push(task);
 		else if (task.status === "in_progress") inProgress.push(task);
 		else if (task.status === "completed") completed.push(task);
 	}
-	return { pending, inProgress, completed };
+	return { pending, inProgress, paused, completed };
 }
 
 /** Total counts for the overlay heading (`Todos (n/m)`) and `/todos` header. */
 export interface TodoCounts {
 	total: number;
 	pending: number;
+	paused: number;
 	inProgress: number;
 	completed: number;
 }
 export function selectTodoCounts(state: TaskState): TodoCounts {
 	let pending = 0;
+	let paused = 0;
 	let inProgress = 0;
 	let completed = 0;
 	for (const task of state.tasks) {
-		if (task.status === "pending") pending++;
+		if (isPaused(task.status)) paused++;
+		else if (task.status === "pending") pending++;
 		else if (task.status === "in_progress") inProgress++;
 		else if (task.status === "completed") completed++;
 	}
-	return { total: pending + inProgress + completed, pending, inProgress, completed };
+	return { total: pending + inProgress + paused + completed, pending, inProgress, paused, completed };
 }
 
 /**
@@ -58,14 +64,14 @@ export function selectTaskSubjectById(state: TaskState, id: number): string | un
 
 /**
  * True when a work batch has finished: at least one task is `completed`, and
- * no task remains `pending` or `in_progress`. Multi-turn batches that still
+ * no task remains open (including paused work). Multi-turn batches that still
  * have unfinished tasks return `false` so their `Todos (done/total)` progress
  * stays intact until the whole batch completes.
  */
 export function selectIsBatchCompleted(state: TaskState): boolean {
 	let hasCompleted = false;
 	for (const t of state.tasks) {
-		if (t.status === "pending" || t.status === "in_progress") return false;
+		if (isOpen(t)) return false;
 		if (t.status === "completed") hasCompleted = true;
 	}
 	return hasCompleted;
